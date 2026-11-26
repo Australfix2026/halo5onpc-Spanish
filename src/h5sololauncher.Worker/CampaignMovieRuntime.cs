@@ -3,7 +3,7 @@ using System.Text;
 using H5SoloLauncher.Core;
 
 namespace H5SoloLauncher.Worker;
-public sealed record CampaignMovieStatus(uint Phase,uint Redirects,uint Viewport,uint Clock);
+public sealed record CampaignMovieStatus(uint Phase,uint Redirects,uint Viewport,uint Clock,string Message="");
 public static class CampaignMovieRuntime
 {
     public static CampaignMovieStatus Run(string forgeRoot,string package,string configuration,string digest,bool activate,CancellationToken cancellation)
@@ -22,7 +22,7 @@ public static class CampaignMovieRuntime
         var deadline=DateTime.UtcNow.AddMinutes(2);
         while(activate && U(observed,24)==1 && DateTime.UtcNow<deadline){cancellation.ThrowIfCancellationRequested();cancellation.WaitHandle.WaitOne(250);observed=Call(0);}
         if(activate && U(observed,24)!=2)throw new CacheException("CAMPAIGN_MOVIE_TIMEOUT","Movie preparation did not finish. Restart Forge before retrying.");
-        return new(U(observed,24),U(observed,28),U(observed,32),U(observed,36));
+        var end=Array.IndexOf(observed,(byte)0,40,512);return new(U(observed,24),U(observed,28),U(observed,32),U(observed,36),Encoding.UTF8.GetString(observed,40,(end<0?552:end)-40));
     }
     private static uint U(byte[] bytes,int at)=>BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at));
     private static void W(byte[] bytes,int at,uint value)=>BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(at),value);

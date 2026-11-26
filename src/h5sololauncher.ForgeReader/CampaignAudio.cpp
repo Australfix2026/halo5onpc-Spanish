@@ -11,7 +11,8 @@ static char failure[512]{};
 static SRWLOCK operationLock=SRWLOCK_INIT;
 static void loadCaught(){try{audioGuards(base);auto io=value<uint64_t>(base+0x5a3c200)+16;require(value<uint64_t>(io)==base+0x33eeb30,"Forge's native audio package loader differs.");
     result=reinterpret_cast<int(*)(void*,const wchar_t*,uint32_t*,int)>(base+0xa3f8f0)(reinterpret_cast<void*>(io),L"h5solo-campaign.pck",&packageId,-1);
-    require(result==1,"Forge rejected the generated campaign audio package. Copy the launch details.");InterlockedExchange(&phase,2);
+    if(result!=1){char message[192];sprintf_s(message,"Forge rejected the generated campaign audio package (Wwise result %d). Copy the launch details.",result);throw std::runtime_error(message);}
+    InterlockedExchange(&phase,2);
 }catch(const std::exception& error){strncpy_s(failure,error.what(),_TRUNCATE);InterlockedExchange(&phase,3);}catch(...){strcpy_s(failure,"Campaign audio package registration failed.");InterlockedExchange(&phase,3);}}
 static DWORD WINAPI load(void*){__try{loadCaught();}__except(EXCEPTION_EXECUTE_HANDLER){strcpy_s(failure,"A native fault interrupted campaign audio registration. Restart Forge.");InterlockedExchange(&phase,3);}return 0;}
 static void run(Request& request){require(request.magic==0x55413548 && request.version==1 && request.operation<=1,"The campaign audio request is incompatible.");auto currentBase=identity(request.creation);

@@ -1,4 +1,5 @@
 #include "DeformationOutput.h"
+#include "PipelineTiming.h"
 #include <intrin.h>
 
 using namespace h5runtime;
@@ -9,6 +10,37 @@ static SRWLOCK failureLock=SRWLOCK_INIT;
 static char failure[512]{};
 static PVOID handler=nullptr;
 static thread_local bool pipelineChecked=false;
+// Optional diagnostics, set only when the launcher arms the helper with them (0 in normal builds):
+// 1 = record the native stream-output layout and save the VS/GS bytecode once (H5-019 investigation).
+constexpr uint32_t optionDiagnose=1;
+// 2 = performance stage 1: time Forge's pipeline (PSO) creations; see PipelineTiming.h.
+constexpr uint32_t optionPipelines=2;
+// 4 = learn Forge's pipelines; 8 = "Precompilar graficos" (create learned pipelines ahead); see PipelineTiming.h.
+constexpr uint32_t optionGraphics=pipelines::optionLearn|pipelines::optionPrecompile;
+static uint32_t options=0;
+static volatile LONG diagnosed=0;
+static SRWLOCK diagnosticLock=SRWLOCK_INIT;
+static char diagnostic[512]{};
+// LocalState\h5sololauncher\<name>, two folders above this staged DLL (bridge\<hash>\).
+static std::wstring localFolder(const wchar_t* name){
+    HMODULE self=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&localFolder),&self))return {};
+    wchar_t path[MAX_PATH]{};auto size=GetModuleFileNameW(self,path,MAX_PATH);if(!size || size>=MAX_PATH)return {};
+    std::wstring folder(path);for(int up=0;up<3;up++){auto at=folder.find_last_of(L'\\');if(at==std::wstring::npos)return {};folder.resize(at);}
+    folder+=L"\\";folder+=name;CreateDirectoryW(folder.c_str(),nullptr);return folder;
+}
+static std::wstring diagFolder(){return localFolder(L"diag");}
+static void save(const wchar_t* name,const void* bytes,size_t length){
+    if(!bytes || !length)return;
+    auto folder=diagFolder();if(folder.empty())return;
+    auto file=CreateFileW((folder+L"\\"+name).c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE)return;DWORD written=0;WriteFile(file,bytes,static_cast<DWORD>(length),&written,nullptr);CloseHandle(file);
+}
+static void diagnose(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,uint32_t size){
+    auto text=describe(desc.StreamOutput,desc.VS.BytecodeLength,desc.GS.BytecodeLength)+" vertexBytes="+std::to_string(size)+" barrier=on";
+    AcquireSRWLockExclusive(&diagnosticLock);strncpy_s(diagnostic,text.c_str(),_TRUNCATE);ReleaseSRWLockExclusive(&diagnosticLock);
+    save(L"deformation-vs.dxbc",desc.VS.pShaderBytecode,desc.VS.BytecodeLength);save(L"deformation-gs.dxbc",desc.GS.pShaderBytecode,desc.GS.BytecodeLength);
+}
 static ID3D12Resource* resource(uint64_t buffer){return value<ID3D12Resource*>(value<uint64_t>(buffer+0x48)+0x18);}
 static void flush(uint64_t render,ID3D12GraphicsCommandList* commands){
     auto queue=value<uint64_t>(render+0x20);auto count=value<UINT>(queue);
@@ -28,6 +60,7 @@ static void submit(uint64_t render,uint64_t input,uint32_t size){
     require(desc.VS.pShaderBytecode && desc.GS.pShaderBytecode && desc.StreamOutput.NumEntries==2 &&
         desc.StreamOutput.NumStrides==4 && desc.StreamOutput.RasterizedStream==D3D12_SO_NO_RASTERIZED_STREAM &&
         value<UINT>(reinterpret_cast<uint64_t>(desc.StreamOutput.pBufferStrides))==32,"The native facial deformation pipeline differs.");
+    if((options&optionDiagnose) && InterlockedCompareExchange(&diagnosed,1,0)==0)diagnose(desc,size);
     auto commands=value<ID3D12GraphicsCommandList*>(render+0x68);auto output=resource(slice.buffer);
     require(commands && output,"The facial deformation command list is unavailable.");
     if(!pipelineChecked){
@@ -59,8 +92,15 @@ static void submit(uint64_t render,uint64_t input,uint32_t size){
     *reinterpret_cast<uint32_t*>(render+0x319a8)=D3D_PRIMITIVE_TOPOLOGY_POINTLIST;
     reinterpret_cast<void(*)(uint64_t,uint32_t,uint32_t,uint32_t,uint32_t)>(image+0x1582410)(render,size/32,1,0,0);
     bind(render,1,nullptr,nullptr,nullptr);
+    {
+        // H5-019 fix: the skin pass read these vertices while the stream-out was still writing them, so the parts
+        // of the face that move the most (cheeks, mouth, eyes) came out black in moving cinematics. Hand the
+        // written vertices to vertex input right away, through the same native tracker used above for COPY_DEST.
+        reinterpret_cast<void(*)(uint64_t,uint64_t,uint32_t)>(image+0x15845b0)(render,slice.buffer,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+        flush(render,commands);
+    }
     // Only vertex bytes are exposed to the original consumer. Its native input
-    // binding performs the final transition and keeps normal pool ownership.
+    // binding keeps normal pool ownership; the state is already vertex input.
     reinterpret_cast<Slice*>(address)->length=size;
     InterlockedIncrement(&draws);
 }
@@ -106,8 +146,17 @@ static SRWLOCK operationLock=SRWLOCK_INIT;
 extern "C" __declspec(dllexport) DWORD WINAPI H5Deformation(DeformationRequest* request){
     if(!request)return ERROR_INVALID_PARAMETER;AcquireSRWLockExclusive(&operationLock);request->status=0;request->message[0]=0;
     try{require(request->magic==0x46443548 && request->version==1 && request->operation<=1,"The facial deformation request is incompatible.");
-        auto base=identity(request->creation);if(request->operation==1)deformation::arm(base);
+        auto base=identity(request->creation);
+        if(request->operation==1){require(request->reserved<=(deformation::optionDiagnose|deformation::optionPipelines|deformation::optionGraphics),"The facial deformation options are unsupported.");deformation::options=request->reserved;deformation::arm(base);
+            if(deformation::options&(deformation::optionPipelines|deformation::optionGraphics))pipelines::install(deformation::options,(deformation::options&deformation::optionGraphics)?deformation::localFolder(L"graphics"):std::wstring());}
         request->phase=deformation::armed?1:0;request->draws=deformation::draws;request->errors=deformation::errors;
+        if(!deformation::errors){AcquireSRWLockShared(&deformation::diagnosticLock);strncpy_s(request->message,deformation::diagnostic,_TRUNCATE);ReleaseSRWLockShared(&deformation::diagnosticLock);}
+        if(!deformation::errors && (deformation::options&(deformation::optionPipelines|deformation::optionGraphics))){
+            pipelines::persist();
+            // Status calls come from the launcher (startup and every monitor check), never from the render path.
+            auto text=pipelines::summary();if(request->message[0])text=std::string(request->message)+" | "+text;strncpy_s(request->message,text.c_str(),_TRUNCATE);
+            auto folder=deformation::diagFolder();if(!folder.empty())pipelines::dump(folder+L"\\pso.csv");
+        }
         if(deformation::errors){request->phase=2;request->status=ERROR_INVALID_STATE;AcquireSRWLockShared(&deformation::failureLock);strncpy_s(request->message,deformation::failure,_TRUNCATE);ReleaseSRWLockShared(&deformation::failureLock);}
     }catch(const std::exception& error){request->status=ERROR_INVALID_STATE;strncpy_s(request->message,error.what(),_TRUNCATE);}
     ReleaseSRWLockExclusive(&operationLock);return request->status;

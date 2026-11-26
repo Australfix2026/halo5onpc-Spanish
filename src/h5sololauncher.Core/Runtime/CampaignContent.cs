@@ -53,19 +53,24 @@ public static class CampaignContent
         catch(OperationCanceledException){return new("Paused",Message:"Campaign file verification paused. A queued native operation remains owned by Forge.");}
         catch(Exception error){return new("Failed",Code:error is CacheException known?known.Code:"CAMPAIGN_CONTENT_FAILED",Message:error.Message,Details:error.ToString());}
     }
-    public static byte[] Encode(CampaignContentConfig config)
+    // Version 2 adds, per file, an optional fingerprint recorded after an earlier full verification
+    // (see ContentTrust). Forge re-checks it on its own handle before skipping the SHA-256 pass.
+    public static byte[] Encode(CampaignContentConfig config,IReadOnlyDictionary<string,ContentTrust.Fingerprint>? trusted=null)
     {
         if(config.Files.Length is <1 or >1024 || config.Routes.Length is <1 or >64 || config.Files.Select(x=>x.OriginalPath).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=config.Files.Length || config.Routes.Select(x=>x.MapId).Distinct().Count()!=config.Routes.Length)
             throw new CacheException("CAMPAIGN_CONTENT_INVALID","The campaign runtime contains invalid or duplicate routes.");
         using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Encoding.UTF8,true);
         void Blob(byte[] bytes){writer.Write(bytes.Length);writer.Write(bytes);}
         void Text(string text)=>Blob(new UTF8Encoding(false,true).GetBytes(text));
-        writer.Write(0x54433548u);writer.Write(1);Text(config.PackageFullName);Text(SafePaths.Canonical(config.CacheRoot));writer.Write(config.Files.Length);
+        writer.Write(0x54433548u);writer.Write(2);Text(config.PackageFullName);Text(SafePaths.Canonical(config.CacheRoot));writer.Write(config.Files.Length);
         foreach(var file in config.Files)
         {
             SafePaths.Child(config.CacheRoot,file.CachePath);
             if(file.Bytes<=0 || file.Sha256.Length!=64 || file.Sha256.Any(c=>!Uri.IsHexDigit(c)))throw new CacheException("CAMPAIGN_CONTENT_INVALID","A campaign runtime file has an invalid size or digest.");
             Text(file.OriginalPath);Text(file.CachePath);writer.Write(file.Bytes);Blob(Convert.FromHexString(file.Sha256));
+            ContentTrust.Fingerprint? print=null;
+            if(trusted is not null && trusted.TryGetValue(file.CachePath,out var candidate) && candidate.Bytes==file.Bytes)print=candidate;
+            writer.Write((byte)(print is null?0:1));writer.Write(print?.Volume??0u);writer.Write(print?.FileIndex??0ul);writer.Write(print?.LastWrite??0L);writer.Write(print?.Usn??0L);
         }
         writer.Write(config.Routes.Length);
         foreach(var route in config.Routes){CampaignMetadata.ModuleList(route.SourceModules);CampaignMetadata.ModuleList(route.TargetModules);writer.Write(route.MapId);writer.Write(route.Mission);writer.Write(route.NextMapId);Text(route.Scenario);Blob(route.SourceModules);Blob(route.TargetModules);}

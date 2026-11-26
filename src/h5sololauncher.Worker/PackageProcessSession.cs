@@ -18,6 +18,7 @@ internal sealed class PackageProcessSession : IDisposable
     private nint readAddress;
     private readonly string marker;
     private FileStream? lease;
+    private IDisposable? executionLease;
     private bool uncertain;
     private bool disposed;
     private const int RequestSize = 1114160, DataOffset = 65584;
@@ -27,6 +28,7 @@ internal sealed class PackageProcessSession : IDisposable
     public static PackageProcessSession Attach(PackageTarget request, string helperName, string exportName, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested(); PackageTarget.Verify(request);
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Package helpers require Windows.");
         if (!Environment.Is64BitProcess || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new CacheException("FORGE_READER_ARCHITECTURE", "Use the Windows x64 build of h5sololauncher.");
         Process? chosen = null; nint chosenHandle = 0;
@@ -55,8 +57,9 @@ internal sealed class PackageProcessSession : IDisposable
             if (chosen is null) throw new CacheException("FORGE_NOT_RUNNING", "The required app is no longer running. Use Start Forge in the launcher to retry.");
             if (!Native.GetProcessTimes(chosenHandle, out var creation, out _, out _, out _)) throw Error("FORGE_IDENTITY_UNAVAILABLE", "Couldn’t identify this Forge session.");
             var localState = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", request.Family, "LocalState");
-            SafePaths.NoLinks(localState);
+
             if (!Directory.Exists(localState)) throw new CacheException("FORGE_LOCAL_STATE_MISSING", "Windows has not created the app data folder yet. Retry startup from the launcher.");
+            localState = SafePaths.PhysicalPackageRoot(localState);
             var bridge = SafePaths.Child(localState, "h5sololauncher/bridge"); Directory.CreateDirectory(bridge);
             var marker = SafePaths.Child(bridge, $"session-{chosen.Id}-{creation:x16}.pending");
             FileStream lease;
@@ -67,6 +70,7 @@ internal sealed class PackageProcessSession : IDisposable
             try
             {
                 lease.Write(Encoding.UTF8.GetBytes("h5sololauncher package helper session; retained after uncertain completion.\n")); lease.Flush(true);
+                result.executionLease = WindowsPackageExecution.Acquire(request);
                 result.LoadHelper(bridge, helperName, exportName, cancellation); return result;
             }
             catch { result.Dispose(); throw; }
@@ -79,9 +83,8 @@ internal sealed class PackageProcessSession : IDisposable
         var helper = Path.Combine(AppContext.BaseDirectory, helperName); SafePaths.NoLinks(helper);
         if (!File.Exists(helper)) throw new CacheException("FORGE_READER_MISSING", "The Forge reader DLL is missing. Keep all published launcher files together.");
         var bytes = File.ReadAllBytes(helper);
-        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var folder = SafePaths.Child(bridge, hash); Directory.CreateDirectory(folder);
-        var staged = SafePaths.Child(folder, Path.GetFileName(helper));
+        var staged = StagedHelperPath(bridge, helperName, bytes);
+        Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
         if (!File.Exists(staged))
         {
             using var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None); output.Write(bytes); output.Flush(true);
@@ -112,6 +115,7 @@ internal sealed class PackageProcessSession : IDisposable
         if (exportOffset <= 0 || exportOffset >= remoteHelper.Size) throw new CacheException("FORGE_READER_LOAD_FAILED", "The Forge reader export is outside its module.");
         readAddress = new nint(remoteHelper.Base + exportOffset);
     }
+    private static string StagedHelperPath(string bridge, string helperName, byte[] bytes) => HelperStaging.Path(bridge, helperName, bytes);
     private (long Base, int Size) Module(string path)
     {
         process.Refresh();
@@ -188,7 +192,11 @@ internal sealed class PackageProcessSession : IDisposable
         if (disposed) return; disposed = true;
         lease?.Dispose(); lease = null;
         try { if (!uncertain) File.Delete(marker); }
-        finally { Native.CloseHandle(handle); process.Dispose(); }
+        finally
+        {
+            try { executionLease?.Dispose(); }
+            finally { executionLease = null; Native.CloseHandle(handle); process.Dispose(); }
+        }
     }
 }
 

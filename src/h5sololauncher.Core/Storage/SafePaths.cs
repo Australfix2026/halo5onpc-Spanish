@@ -28,16 +28,22 @@ public static class SafePaths
 
     // Windows may register an app package through a link when it is installed on
     // another drive. Permit that package-root link only; reject linked descendants.
-    public static void PackageRoot(string root)
+    public static void PackageRoot(string root) => _ = PhysicalPackageRoot(root);
+
+    // Resolve only the managed root junction. Resolving a final target also
+    // enumerates the protected WindowsApps parent, which ordinary users cannot do.
+    // NoLinks rejects another link anywhere in the immediate target's path.
+    public static string PhysicalPackageRoot(string root)
     {
         root = Canonical(root);
         var parent = Path.GetDirectoryName(root);
         if (parent is not null) NoLinks(parent);
-        if (!File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint)) return;
-        var info = new DirectoryInfo(root);
-        var target = info.ResolveLinkTarget(true)?.FullName;
+        if (!File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint)) return root;
+        var target = new DirectoryInfo(root).ResolveLinkTarget(false)?.FullName;
         if (target is null) throw new CacheException("PATH_LINKED", $"The package junction could not be resolved: {root}");
+        target = Canonical(target);
         NoLinks(target);
+        return target;
     }
 
     public static string PackageChild(string root, string relative)
@@ -66,8 +72,8 @@ public static class SafePaths
         var expected = PackageChild(root, relative);
         actual = Canonical(actual);
         if (actual.Equals(expected, StringComparison.OrdinalIgnoreCase)) return true;
-        var physicalRoot = new DirectoryInfo(Canonical(root)).ResolveLinkTarget(true)?.FullName;
-        return physicalRoot is not null && actual.Equals(
+        var physicalRoot = PhysicalPackageRoot(root);
+        return actual.Equals(
             Path.GetFullPath(Path.Combine(physicalRoot, relative.Replace('/', Path.DirectorySeparatorChar))),
             StringComparison.OrdinalIgnoreCase);
     }

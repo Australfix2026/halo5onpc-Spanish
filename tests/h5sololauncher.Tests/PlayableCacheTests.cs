@@ -96,6 +96,43 @@ public sealed class PlayableCacheTests
         Assert.Equal("PLAYABLE_FORGE_MISMATCH", Assert.Throws<CacheException>(() => PlayableCache.Open(f.Root, "", "other-package")).Code);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CleanupReadsPayloadHashesOnlyWhenThereAreFilesToRemove(bool hasObsoleteFile)
+    {
+        using var f = new Fixture();
+        var current = Path.Combine(f.Root, f.Manifest.Files[0].CachePath);
+        var bytes = File.ReadAllBytes(current);
+        bytes[0] ^= 1;
+        File.WriteAllBytes(current, bytes);
+
+        var obsolete = Path.Combine(f.Root, "game", "modules", "obsolete.module");
+        if (hasObsoleteFile)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(obsolete)!);
+            File.WriteAllBytes(obsolete, [1]);
+        }
+
+        CacheCleanup.Schedule(f.Root, keepRebuildData: true);
+        var pending = Path.Combine(f.Root, CacheCleanup.Pending);
+        CacheCleanupResult Run() => CacheCleanup.Run(f.Root, "", Fixture.Package, () => false, preview: false);
+
+        if (hasObsoleteFile)
+        {
+            Assert.Equal("CLEANUP_CURRENT_DAMAGED", Assert.Throws<CacheException>(() => Run()).Code);
+            Assert.True(File.Exists(obsolete));
+            Assert.True(File.Exists(pending));
+            return;
+        }
+
+        var result = Run();
+        Assert.Equal("Cleaned", result.State);
+        Assert.Equal(0, result.Files);
+        Assert.False(File.Exists(pending));
+        Assert.Equal(bytes, File.ReadAllBytes(current));
+    }
+
     [Fact]
     public void RegistryUsesOnlyCachedMetadataAndRejectsDifferentGameResults()
     {

@@ -20,6 +20,8 @@ static State CompletionState={0x31504d4f433548ULL,1,sizeof(State)};
 static PVOID handler=nullptr;static bool errorsArmed=false;
 static bool releaseWon=false,advancing=false,dismissed=false;static uint32_t activeMap=0xffffffff;
 static bool returningToMenu=false;
+// H5-014: how many times Forge started returning to the main menu (read by CampaignUi through H5CompletionLeaving).
+static volatile LONG leaveSignals=0;
 static constexpr uint64_t updateRva=0x869460,wonRva=0x1363900,visibleRva=0x1f714a0,loomOptionsRva=0x5e4cf0,loomPathRva=0x5e4d50;
 static uint64_t base(){return CompletionState.base;}
 static bool swapByte(uint64_t address,unsigned char from,unsigned char to){DWORD old;auto p=(volatile char*)address;
@@ -82,7 +84,7 @@ static void resetMissionState(){auto&s=CompletionState;
 }
 static void beginMenuReturn(){
  if(returningToMenu)return;
- returningToMenu=true;resetMissionState();record("leave|native main menu preload allowed; completion suspended");
+ returningToMenu=true;InterlockedIncrement(&leaveSignals);resetMissionState();record("leave|native main menu preload allowed; completion suspended");
 }
 static void report(const char* text){auto&s=CompletionState;if(!text)return;
  record(text);auto separator=strchr(text,'|');if(!separator)return;std::string key(text,separator);auto value=separator+1;

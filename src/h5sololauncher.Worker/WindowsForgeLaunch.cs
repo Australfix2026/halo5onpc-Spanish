@@ -103,7 +103,7 @@ public sealed class WindowsForgeLaunch : IForgeLaunchPlatform
             (platform.halo is null ? string.Empty : $"Halo package: {platform.halo.PackageFullName}\nHalo folder: {platform.halo.Root}\nHalo executable: {platform.halo.Executable}\n") + result.Details };
         try
         {
-            var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "h5sololauncher", "logs");
+            var logs = LauncherLogs.Directory;
             SafePaths.NoLinks(logs); Directory.CreateDirectory(logs); var path = SafePaths.Child(logs, "launch.log");
             if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024) File.Move(path, SafePaths.Child(logs, "launch.previous.log"), overwrite: true);
             File.AppendAllText(path, DateTimeOffset.UtcNow.ToString("O") + " " + JsonSerializer.Serialize(result) + Environment.NewLine);

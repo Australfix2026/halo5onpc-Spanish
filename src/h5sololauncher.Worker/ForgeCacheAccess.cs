@@ -17,7 +17,7 @@ public static class ForgeCacheAccess
         ForgePaths.ValidatePackage(request.PackageFullName);
         var cache = string.IsNullOrEmpty(request.SourceRoot) ? CacheFolders.OpenExisting(request.CacheRoot, request.ForgeRoot) : CacheFolders.Open(request.CacheRoot, request.SourceRoot, request.ForgeRoot);
         // Windows propagates inheritable entries. Reject links before asking it to change this tree.
-        var folders = new Stack<string>(); folders.Push(cache.Root);
+        var folders = new Stack<string>(); folders.Push(cache.Root); var entries = new List<(string Path, bool Directory)>();
         while (folders.TryPop(out var folder))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -27,7 +27,9 @@ public static class ForgeCacheAccess
                 var attributes = File.GetAttributes(entry);
                 if (attributes.HasFlag(FileAttributes.ReparsePoint))
                     throw new CacheException("CACHE_PERMISSION_LINKED", "The cache contains a linked file or folder. Choose a cache without links before granting Forge access.");
-                if (attributes.HasFlag(FileAttributes.Directory)) folders.Push(entry);
+                var isDirectory = attributes.HasFlag(FileAttributes.Directory);
+                if (isDirectory) folders.Push(entry);
+                entries.Add((entry, isDirectory));
             }
         }
         var sid = PackageSid();
@@ -43,16 +45,32 @@ public static class ForgeCacheAccess
                 if (entry.IdentityReference.Equals(sid) && entry.AccessControlType == AccessControlType.Allow && entry.PropagationFlags == PropagationFlags.None &&
                     (entry.InheritanceFlags & rule.InheritanceFlags) == rule.InheritanceFlags && (entry.FileSystemRights & rule.FileSystemRights) == rule.FileSystemRights)
                     present = true;
-            acl.AddAccessRule(rule);
-            // Reapply inheritance on retry, including after an interrupted propagation.
-            // Preserve ownership, inheritance settings, denies and unrelated access rules.
-            directory.SetAccessControl(acl);
-            return $"Forge package SID: {sid.Value}\nCache read rule: {(present ? "already present" : "added")}\nFolder: {cache.Root}\nA live Forge read is still required to confirm access.";
+            // Rewriting the root ACL makes Windows re-propagate to every file, which changes each file's NTFS USN and
+            // defeats ContentTrust. When the rule is present and every entry already inherits it, leave the tree alone.
+            // Otherwise (first grant, or an interrupted propagation) reapply as before.
+            var propagated = present && entries.All(x => { cancellation.ThrowIfCancellationRequested(); return Inherits(x.Path, x.Directory, sid); });
+            if (!propagated)
+            {
+                acl.AddAccessRule(rule);
+                // Reapply inheritance on retry, including after an interrupted propagation.
+                // Preserve ownership, inheritance settings, denies and unrelated access rules.
+                directory.SetAccessControl(acl);
+            }
+            return $"Forge package SID: {sid.Value}\nCache read rule: {(present ? propagated ? "already present on all files" : "already present; reapplied" : "added")}\nFolder: {cache.Root}\nA live Forge read is still required to confirm access.";
         }
         catch (UnauthorizedAccessException e)
         {
             throw new CacheException("CACHE_PERMISSION_DENIED", "Windows would not let the launcher grant read access to this cache. Choose a cache folder you own, or have its owner grant Forge access. " + e.Message);
         }
+    }
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static bool Inherits(string path, bool directory, SecurityIdentifier sid)
+    {
+        FileSystemSecurity security = directory ? new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access) : new FileInfo(path).GetAccessControl(AccessControlSections.Access);
+        foreach (FileSystemAccessRule entry in security.GetAccessRules(false, true, typeof(SecurityIdentifier)))
+            if (entry.IdentityReference.Equals(sid) && entry.AccessControlType == AccessControlType.Allow &&
+                (entry.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute) return true;
+        return false;
     }
     public static SecurityIdentifier PackageSid()
     {

@@ -57,13 +57,17 @@ public static class CacheCleanup
         foreach (var category in new[] { "modules", "audio", "movies", "menu-artwork", "metadata", "variants" }) Visit("game/"+category);
         if (!policy.KeepRebuildData) Visit("inputs");
         if (preview) return new("Preview", candidates.Sum(x=>x.Bytes), candidates.Count, "No files deleted.");
-        // Validate the complete replacement before touching any old generation.
-        foreach (var file in cache.Manifest.Files.Append(cache.Manifest.Movie))
+        // Only verify replacement payloads here if cleanup is about to remove files.
+        // Play still verifies the active files inside Forge.
+        if (candidates.Count > 0)
         {
-            cancellation.ThrowIfCancellationRequested();
-            using var stream = File.OpenRead(SafePaths.Child(root,file.CachePath));
-            if (InputFiles.Digest(stream,cancellation) != file.Sha256)
-                throw new CacheException("CLEANUP_CURRENT_DAMAGED", "Cleanup stopped: a current playable file failed verification.");
+            foreach (var file in cache.Manifest.Files.Append(cache.Manifest.Movie))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                using var stream = File.OpenRead(SafePaths.Child(root, file.CachePath));
+                if (InputFiles.Digest(stream, cancellation) != file.Sha256)
+                    throw new CacheException("CLEANUP_CURRENT_DAMAGED", "Cleanup stopped: a current playable file failed verification.");
+            }
         }
         long bytes = 0; int count = 0, skipped = 0;
         foreach (var file in candidates)

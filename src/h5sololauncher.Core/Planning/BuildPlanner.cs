@@ -1,4 +1,6 @@
+using System.Text.Json;
 using H5SoloLauncher.Core.Content;
+using H5SoloLauncher.Core.Preparation;
 using H5SoloLauncher.Core.Storage;
 
 namespace H5SoloLauncher.Core.Planning;
@@ -13,6 +15,41 @@ public sealed class BuildPlanner
         var source = SourceDiscovery.Describe(sourceRoot); var cache = CacheFolders.Open(root, source.Root, forgeRoot);
         using var snapshot = new CatalogSnapshot(cache, source);
         return new(snapshot.Languages(), BuildPlanStore.ReadSummary(cache, snapshot.Fingerprint));
+    }
+
+    private sealed record DonorPlan(string Id, SourceBuildPlan Plan);
+    private static DonorPlan? Donor(string root, CatalogSnapshot snapshot, ContentBundle bundle, CancellationToken cancellation)
+    {
+        foreach (var other in NeighbourCaches.Roots(root))
+        {
+            try
+            {
+                var folder = SafePaths.Child(other, "plans");
+                if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var id = Path.GetFileNameWithoutExtension(file).ToUpperInvariant();
+                    if (id.Length != 64 || id.Any(c => !Uri.IsHexDigit(c))) continue;
+                    try
+                    {
+                        using var stream = File.OpenRead(SafePaths.Child(other, "plans/" + Path.GetFileName(file)));
+                        if (stream.Length > BuildPlanStore.MaximumPlanBytes || InputFiles.Digest(stream, cancellation) != id) continue;
+                        stream.Position = 0;
+                        var plan = JsonSerializer.Deserialize<SourceBuildPlan>(stream);
+                        if (plan is null || plan.Format != 1 || plan.Rules != Rules || plan.InputFingerprint != snapshot.Fingerprint ||
+                            plan.Bundle?.Scenarios is null || plan.Bundle.Id != bundle.Id || plan.Bundle.Revision != bundle.Revision ||
+                            plan.Bundle.Title != bundle.Title || !plan.Bundle.Scenarios.SequenceEqual(bundle.Scenarios, StringComparer.Ordinal) ||
+                            plan.Inputs is null || !plan.Inputs.SequenceEqual(snapshot.Files) || plan.Tags is not { Length: > 0 } ||
+                            plan.RootModules is null || plan.Issues is null || plan.Movies is null || plan.RemainingSteps is null) continue;
+                        return new(id, plan);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or CacheException) { }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or CacheException) { }
+        }
+        return null;
     }
 
     public PlanResult Run(PlanRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation, ContentBundle? bundleOverride = null)
@@ -45,6 +82,19 @@ public sealed class BuildPlanner
             }
             Space(cache.Root);
             using var store = new BuildPlanStore(cache);
+            // The dependency walk reads every campaign tag from the dump (≈57 min of random reads on a hard drive) and
+            // does not depend on the voice language. A neighbouring cache that planned the same bundle from the same
+            // indexed dump (identical file table, verified above) already holds it; only the audio package list is
+            // language-specific. Tag payload hashes taken from it are re-checked when conversion reads the bytes.
+            if (Donor(cache.Root, snapshot, bundle, cancellation) is { } donor)
+            {
+                if (!inventory.SequenceEqual(SourceIndexer.Inventory(source.Root, cancellation)) || SourceDiscovery.Describe(source.Root) != source) throw Changed();
+                var donorAudio = snapshot.Files.Where(x => x.Kind == "Audio" && (CatalogSnapshot.LanguageOf(x.Path) == request.Language || CatalogSnapshot.LanguageOf(x.Path) == "SFX")).Select(x => x.Path).ToArray();
+                var reusedPlan = donor.Plan with { Language = request.Language, AudioPackages = donorAudio };
+                var reusedSummary = store.Publish(reusedPlan, reusedPlan.Tags.Length, cancellation);
+                CacheLog.TryWrite(cache.Root, $"Saved plan {reusedSummary.PlanId}: {reusedSummary.Tags} tags, {reusedSummary.DependencyReferences} references, {reusedSummary.Issues} issues; dependency walk reused from neighbouring cache plan {donor.Id}. Conversion not built.");
+                return new("Planned", reusedSummary, Message: "Source build plan saved. Conversion and Forge compatibility checks are still required.");
+            }
             var roots = new SortedSet<string>(StringComparer.Ordinal); List<PlanIssue> issues = [];
             var queue = new SortedDictionary<string, CatalogTag>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal); var rootTags = new HashSet<string>(StringComparer.Ordinal);
@@ -145,7 +195,7 @@ public sealed class BuildPlanner
                  "Resolve required audio banks and cinematic routes; listed packages/movies are candidates.",
                  "Convert supported assets, assemble modules and verify a playable generation."]);
             var summary = store.Publish(plan, reused, cancellation);
-            CacheLog.TryWrite(cache.Root, $"Saved plan {summary.PlanId}: {summary.Tags} tags, {summary.DependencyReferences} references, {summary.Issues} issues; {reused} analyses reused. Conversion not built.");
+            CacheLog.TryWrite(cache.Root, $"Saved plan {summary.PlanId}: {summary.Tags} tags, {summary.DependencyReferences} references, {summary.Issues} issues; {reused} analyses reused ({store.SharedAnalyses} from neighbouring caches). Conversion not built.");
             return new("Planned", summary, Message: "Source build plan saved. Conversion and Forge compatibility checks are still required.");
 
             void Enqueue(CatalogTag tag) { var key = Key(tag); if (!visited.Contains(key)) queue.TryAdd(key, tag); }

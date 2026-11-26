@@ -89,10 +89,10 @@ int main(){
  auto& leaving=CompletionState;leaving.phase=5;leaving.installed=1;leaving.command=1;
  leaving.vm=123;leaving.lastPoll=456;leaving.xmlLength=10;strcpy_s(leaving.next,"stale successor");
  activeMap=158432;advancing=dismissed=releaseWon=true;
- auto leaveEvents=leaving.events;beginMenuReturn();
+ auto leaveEvents=leaving.events;auto signals=leaveSignals;beginMenuReturn();assert(leaveSignals==signals+1);
  assert(returningToMenu&&activeMap==0xffffffff&&!advancing&&!dismissed&&!releaseWon);
  assert(!leaving.phase&&!leaving.installed&&!leaving.command&&!leaving.vm&&!leaving.lastPoll&&!leaving.xmlLength&&!leaving.next[0]);
- assert(leaving.events==leaveEvents+1);beginMenuReturn();assert(leaving.events==leaveEvents+1);
+ assert(leaving.events==leaveEvents+1);beginMenuReturn();assert(leaving.events==leaveEvents+1 && leaveSignals==signals+1);
  returningToMenu=false;
  assert(escaped("<&>\"'\n") == "&lt;&amp;&gt;&quot;&apos;");
  auto&s=CompletionState;alignas(8) unsigned char root[224]={};

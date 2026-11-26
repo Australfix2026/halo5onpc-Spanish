@@ -18,7 +18,7 @@ public sealed partial class CacheViewModel
     public string SelectedLanguage
     {
         get => selectedLanguage;
-        set { if (IsBusy || value == selectedLanguage) return; selectedLanguage = value ?? string.Empty; planResult = null;ClearPrepared();Refresh();RefreshPrepared(); }
+        set { if (IsBusy || string.IsNullOrWhiteSpace(value) || value == selectedLanguage) return; selectedLanguage = value ?? string.Empty; planResult = null;ClearPrepared();Refresh();RefreshPrepared(); }
     }
     private bool HasMatchingPlan => planned is not null && planned.Language == SelectedLanguage && planned.BundleId == "full-campaign";
     public bool CanOpenPlan => !IsBusy && HasMatchingPlan;
@@ -42,11 +42,22 @@ public sealed partial class CacheViewModel
     private void ClearPlan() { planned = null; planResult = null; Languages = []; ClearForge(); }
     private async Task LoadPlanAsync()
     {
-        if (!contextReady || summary?.State != "Indexed") return;
+        if (!contextReady || summary?.State != "Indexed")
+        {
+            // A new cache is indexed only as part of Prepare, so without this the voice language list stays
+            // empty and Prepare silently falls back to English. Offer the supported languages up front; the
+            // plan still verifies that the dump really contains the chosen voice package.
+            if (contextReady && HasDirectory && preparedId is null)
+            {
+                Languages = H5SoloLauncher.Core.Planning.CampaignLanguages.Supported.ToArray();
+                if (!Languages.Contains(selectedLanguage, StringComparer.Ordinal)) selectedLanguage = H5SoloLauncher.Core.Planning.CampaignLanguages.Default;
+            }
+            return;
+        }
         try
         {
             var options = await Task.Run(() => BuildPlanner.Inspect(Directory, source, forge));
-            Languages = options.Languages.Where(x=>x=="English(US)").ToArray(); planned = options.SavedPlan;
+            Languages = options.Languages.Where(H5SoloLauncher.Core.Planning.CampaignLanguages.IsSupported).ToArray(); planned = options.SavedPlan;
             selectedLanguage = planned is not null && Languages.Contains(planned.Language,StringComparer.Ordinal)?planned.Language:(Languages.Contains(selectedLanguage, StringComparer.Ordinal) ? selectedLanguage :
                 Languages.FirstOrDefault(x => x == "English(US)") ?? Languages.FirstOrDefault() ?? string.Empty);
             await LoadForgeAsync();

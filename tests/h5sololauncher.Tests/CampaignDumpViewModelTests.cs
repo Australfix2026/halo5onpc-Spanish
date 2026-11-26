@@ -20,6 +20,38 @@ public sealed class CampaignDumpViewModelTests
     }
 
     [Fact]
+    public async Task StartupCanDeferTheSlowCheckUntilItIsNeeded()
+    {
+        // Felipe 25/11: the new launcher was slow to open. With a prepared cache the dump check (every module header on
+        // a hard drive) waits until Options, the wizard or an unprepared cache needs it.
+        var validator = new Validator(Recognized());
+        var model = new CampaignDumpViewModel(validator, new MemorySettings { Directory = "export" });
+        await model.RestoreAsync(validate: false);
+        Assert.Null(validator.CheckedDirectory);
+        Assert.True(model.CheckDeferred);
+        Assert.Equal("export", model.Directory);
+        Assert.False(model.IsRecognized);
+        await model.EnsureCheckedAsync();
+        Assert.Equal("export", validator.CheckedDirectory);
+        Assert.False(model.CheckDeferred);
+        Assert.True(model.IsRecognized);
+    }
+
+    [Fact]
+    public async Task NothingIsDeferredWithoutASavedFolderOrAfterAFullCheck()
+    {
+        var validator = new Validator(Recognized());
+        var empty = new CampaignDumpViewModel(validator, new MemorySettings());
+        await empty.RestoreAsync(validate: false);
+        Assert.False(empty.CheckDeferred);
+        await empty.EnsureCheckedAsync();
+        Assert.Null(validator.CheckedDirectory);
+        var full = new CampaignDumpViewModel(validator, new MemorySettings { Directory = "export" });
+        await full.RestoreAsync();
+        Assert.False(full.CheckDeferred);
+    }
+
+    [Fact]
     public async Task InvalidSelectionDoesNotReplaceLastRecognizedFolder()
     {
         var settings = new MemorySettings { Directory = "prior export" };

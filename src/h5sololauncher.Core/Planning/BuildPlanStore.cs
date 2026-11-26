@@ -8,6 +8,7 @@ namespace H5SoloLauncher.Core.Planning;
 
 internal sealed class BuildPlanStore : IDisposable
 {
+    internal const long MaximumPlanBytes = 256L * 1024 * 1024;
     private readonly SqliteConnection db;
     private readonly CacheLocation cache;
     private sealed record SavedSummary(string CacheId, PlanSummary Summary);
@@ -28,6 +29,50 @@ internal sealed class BuildPlanStore : IDisposable
             cmd.ExecuteNonQuery();
         }
         catch { db.Dispose(); throw; }
+        donors = OpenDonors(cache.Root);
+    }
+
+    // Dependency analyses are keyed by the full SHA-256 of the tag payload (computed from the bytes just read)
+    // and the reader version, so they are language- and cache-independent. Other caches next to this one
+    // (e.g. the English cache when preparing Spanish) are opened read-only and consulted on a local miss.
+    private readonly List<SqliteConnection> donors;
+    public int SharedAnalyses { get; private set; }
+    private static List<SqliteConnection> OpenDonors(string root)
+    {
+        List<SqliteConnection> result = [];
+        try
+        {
+            foreach (var path in NeighbourCaches.Roots(root).Select(x => Path.Combine(x, "analysis.sqlite")))
+            {
+                if (!File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) continue;
+                var donor = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+                try
+                {
+                    donor.Open();
+                    using var cmd = donor.CreateCommand(); cmd.CommandText = "PRAGMA application_id"; var app = Convert.ToInt32(cmd.ExecuteScalar());
+                    cmd.CommandText = "PRAGMA user_version"; var version = Convert.ToInt32(cmd.ExecuteScalar());
+                    if (app == 0x4835504c && version == 1) { result.Add(donor); continue; }
+                }
+                catch (SqliteException) { }
+                donor.Dispose();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return result;
+    }
+    private string? FromDonors(string hash)
+    {
+        foreach (var donor in donors)
+        {
+            try
+            {
+                using var c = donor.CreateCommand(); c.CommandText = "SELECT Dependencies FROM Analysis WHERE Hash=$hash AND Reader=$reader";
+                c.Parameters.AddWithValue("$hash", hash); c.Parameters.AddWithValue("$reader", TagDependencyReader.Version);
+                if (c.ExecuteScalar() is string json && JsonSerializer.Deserialize<AssetReference[]>(json) is not null) return json;
+            }
+            catch (Exception error) when (error is SqliteException or JsonException) { }
+        }
+        return null;
     }
     public AssetReference[] Analyze(TagPayload payload, out bool reused)
     {
@@ -35,6 +80,11 @@ internal sealed class BuildPlanStore : IDisposable
         c.Parameters.AddWithValue("$hash", payload.Sha256); c.Parameters.AddWithValue("$reader", TagDependencyReader.Version);
         if (c.ExecuteScalar() is string json)
         { reused = true; return JsonSerializer.Deserialize<AssetReference[]>(json) ?? throw new InvalidDataException("Dependency checkpoint is invalid."); }
+        if (FromDonors(payload.Sha256) is { } shared)
+        {
+            c.CommandText = "INSERT INTO Analysis VALUES($hash,$reader,$deps)"; c.Parameters.AddWithValue("$deps", shared); c.ExecuteNonQuery();
+            SharedAnalyses++; reused = true; return JsonSerializer.Deserialize<AssetReference[]>(shared)!;
+        }
         var dependencies = TagDependencyReader.Read(payload.Bytes);
         c.CommandText = "INSERT INTO Analysis VALUES($hash,$reader,$deps)"; c.Parameters.AddWithValue("$deps", JsonSerializer.Serialize(dependencies)); c.ExecuteNonQuery();
         reused = false; return dependencies;
@@ -92,7 +142,7 @@ internal sealed class BuildPlanStore : IDisposable
         var summary = ReadSummary(cache, snapshot.Fingerprint);
         if (summary is null || summary.PlanId != planId) throw new CacheException("PLAN_REQUIRED", "Check campaign dependencies again before preparing Forge data.");
         using var stream = File.OpenRead(SafePaths.Child(cache.Root, summary.RelativePath));
-        if (stream.Length > 256L * 1024 * 1024 || Convert.ToHexString(SHA256.HashData(stream)) != summary.PlanId)
+        if (stream.Length > MaximumPlanBytes || Convert.ToHexString(SHA256.HashData(stream)) != summary.PlanId)
             throw new CacheException("PLAN_FILE_DAMAGED", "The saved plan was changed or is too large. Check dependencies again or choose a new cache.");
         stream.Position = 0;
         var plan = JsonSerializer.Deserialize<SourceBuildPlan>(stream);
@@ -102,5 +152,5 @@ internal sealed class BuildPlanStore : IDisposable
             throw new CacheException("PLAN_FILE_DAMAGED", "The saved plan does not agree with the current source index.");
         return plan;
     }
-    public void Dispose() => db.Dispose();
+    public void Dispose() { db.Dispose(); foreach (var donor in donors) donor.Dispose(); }
 }

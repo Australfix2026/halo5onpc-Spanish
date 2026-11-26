@@ -29,6 +29,13 @@ public sealed class PreparationCoordinator(IPreparationServices services)
     public PreparationResult Run(PrepareRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation)
     {
         string phase = "Checking dump", planId = "", modulesId = "", schemaId = "";
+        string? logRoot = null;
+        PreparationResult Finish(PreparationResult result)
+        {
+            if (logRoot is not null)
+                H5SoloLauncher.Core.Storage.CacheLog.TryWrite(logRoot, "Preparation result: " + System.Text.Json.JsonSerializer.Serialize(result));
+            return result;
+        }
         void Begin(string value) { cancellation.ThrowIfCancellationRequested(); phase = value; progress.Report(new(value, 0, 0)); }
         void Require(string actual, string expected, string? code, string? message, string? details)
         {
@@ -37,9 +44,10 @@ public sealed class PreparationCoordinator(IPreparationServices services)
         }
         try
         {
-            if(!string.IsNullOrWhiteSpace(request.Language) && request.Language!="English(US)")
-                throw new CacheException("CAMPAIGN_LANGUAGE_UNSUPPORTED","This version prepares English (US) campaign audio and menus. Select English (US) before preparing.");
+            if(!string.IsNullOrWhiteSpace(request.Language) && !H5SoloLauncher.Core.Planning.CampaignLanguages.IsSupported(request.Language))
+                throw new CacheException("CAMPAIGN_LANGUAGE_UNSUPPORTED","This version prepares English (US) or Spanish (Mexico) campaign voices. Select one of them before preparing.");
             var owned=H5SoloLauncher.Core.Storage.CacheFolders.Open(request.CacheRoot,request.SourceRoot,request.ForgeRoot);
+            logRoot = owned.Root;
             using var preparationLease=new FileStream(H5SoloLauncher.Core.Storage.SafePaths.Child(owned.Root,"preparation.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
             Begin("Checking and indexing the dump");
             var index = services.Index(new(request.SourceRoot, request.CacheRoot, request.ForgeRoot), progress, cancellation);
@@ -66,11 +74,11 @@ public sealed class PreparationCoordinator(IPreparationServices services)
             var effective = services.Resolve(new(input, modulesId, schemaId), progress, cancellation); Require(effective.State, "Planned", effective.Code, effective.Message, effective.Details);
             Begin("Building the playable campaign cache");
             var complete=services.Complete(input,effective.ManifestId??throw new CacheException("EFFECTIVE_PLAN_MISSING","Campaign selection returned no saved plan."),progress,cancellation);
-            return complete with {PlanId=planId,NativeModuleId=modulesId,NativeSchemaId=schemaId,EffectivePlanId=effective.ManifestId,Tags=effective.Tags,Unresolved=effective.Unresolved?.Length??0};
+            return Finish(complete with {PlanId=planId,NativeModuleId=modulesId,NativeSchemaId=schemaId,EffectivePlanId=effective.ManifestId,Tags=effective.Tags,Unresolved=effective.Unresolved?.Length??0});
         }
-        catch (OperationCanceledException) { return new("Paused", phase, "Preparation paused. Completed cache stages were kept. Use Prepare / resume to continue.", PlanId: planId, NativeModuleId: modulesId, NativeSchemaId: schemaId); }
-        catch (StageException e) { return new("Failed", phase, e.Message, e.Code, e.Details, planId, modulesId, schemaId); }
-        catch (Exception e) { return new("Failed", phase, e.Message, e is CacheException known ? known.Code : "PREPARATION_FAILED", e.ToString(), planId, modulesId, schemaId); }
+        catch (OperationCanceledException) { return Finish(new("Paused", phase, "Preparation paused. Completed cache stages were kept. Use Prepare / resume to continue.", PlanId: planId, NativeModuleId: modulesId, NativeSchemaId: schemaId)); }
+        catch (StageException e) { return Finish(new("Failed", phase, e.Message, e.Code, e.Details, planId, modulesId, schemaId)); }
+        catch (Exception e) { return Finish(new("Failed", phase, e.Message, e is CacheException known ? known.Code : "PREPARATION_FAILED", e.ToString(), planId, modulesId, schemaId)); }
     }
     private sealed class StageException(string code, string message, string? details) : Exception(message)
     { public string Code { get; } = code; public string? Details { get; } = details; }

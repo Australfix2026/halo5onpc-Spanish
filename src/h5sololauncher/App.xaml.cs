@@ -12,8 +12,7 @@ public partial class App : Application
         {
             failure.Handled=true;
             var details=UnexpectedErrorLog.Save(failure.Exception);
-            MessageBox.Show("The launcher stopped because of an unexpected error. Restart it to continue.\n\n"+details,
-                "h5sololauncher",MessageBoxButton.OK,MessageBoxImage.Error);
+            MessageBox.Show(UiText.T("ErrUnexpected")+"\n\n"+details,UiText.T("Title"),MessageBoxButton.OK,MessageBoxImage.Error);
             Shutdown(1);
         };
         AppDomain.CurrentDomain.UnhandledException+=(_,failure)=>
@@ -25,8 +24,9 @@ public partial class App : Application
         var settings = LauncherSettingsStore.ForCurrentUser();
         var campaign = new CampaignDumpViewModel(new CampaignDumpValidator(), settings);
         var worker = new IndexWorkerClient();
-        var cache = new CacheViewModel(settings, worker);
-        MainWindow = new MainWindow(new MainWindowViewModel(checker, campaign, cache, worker));
+        var cache = new CacheViewModel(settings, worker, new WindowsUserLanguages(), CampaignSaveBackup.ForCurrentUser());
+        var screen = new LauncherScreen(new MainWindowViewModel(checker, campaign, cache, worker), settings);
+        MainWindow = new MainWindow(screen);
         MainWindow.Show();
     }
 }

@@ -26,8 +26,15 @@ static HANDLE WINAPI openFile(LPCWSTR name,DWORD access,DWORD share,DWORD dispos
     if(replace && handle!=INVALID_HANDLE_VALUE){BY_HANDLE_FILE_INFORMATION info{};if(!GetFileInformationByHandle(handle,&info) || info.dwVolumeSerialNumber!=file.identity.dwVolumeSerialNumber || info.nFileIndexHigh!=file.identity.nFileIndexHigh || info.nFileIndexLow!=file.identity.nFileIndexLow){CloseHandle(handle);handle=INVALID_HANDLE_VALUE;error=ERROR_FILE_INVALID;}}
     SetLastError(error);return handle;
 }
-static bool requested(const char* path,uint32_t flags){if(!path || (flags&0x0c000000))return false;return _stricmp(path,"bink\\cin_010_halsey_60.bk2")==0 || _stricmp(path,"bink/cin_010_halsey_60.bk2")==0 || _stricmp(path,(forgePath+"\\bink\\cin_010_halsey_60.bk2").c_str())==0;}
-static void* WINAPI open(const char* path,uint32_t flags){auto eligible=phase==2 && requested(path,flags);auto handle=nativeOpen(path,flags);auto error=GetLastError();
+// Diagnostics: what Forge asked the movie decoder for. Reported in the status message.
+static volatile LONG opens=0;static char lastOpen[400]{};static uint32_t lastFlags=0;static SRWLOCK openLock=SRWLOCK_INIT;
+static void noteOpen(const char* path,uint32_t flags){InterlockedIncrement(&opens);AcquireSRWLockExclusive(&openLock);strncpy_s(lastOpen,path?path:"(null)",_TRUNCATE);lastFlags=flags;ReleaseSRWLockExclusive(&openLock);}
+static bool endsWith(const char* path,const char* ending){auto a=strlen(path),b=strlen(ending);return a>=b && _stricmp(path+a-b,ending)==0 && (a==b || path[a-b-1]=='\\' || path[a-b-1]=='/');}
+// Forge may name the movie relative to its folder or with a full path. When Forge is installed on another
+// drive, that full path can use the registered C:\Program Files\WindowsApps root while GetModuleFileNameW
+// reports the physical X:\WindowsApps root, so match the bink\<movie> tail rather than one exact root.
+static bool requested(const char* path,uint32_t flags){if(!path || (flags&0x0c000000))return false;return endsWith(path,"bink\\cin_010_halsey_60.bk2") || endsWith(path,"bink/cin_010_halsey_60.bk2") || _stricmp(path,(forgePath+"\\bink\\cin_010_halsey_60.bk2").c_str())==0;}
+static void* WINAPI open(const char* path,uint32_t flags){noteOpen(path,flags);auto eligible=phase==2 && requested(path,flags);auto handle=nativeOpen(path,flags);auto error=GetLastError();
     if(!handle && eligible){SetLastError(error);handle=nativeOpen("h5solo-opening.bk2",flags);error=GetLastError();if(handle){reset();InterlockedExchange64(reinterpret_cast<volatile LONG64*>(&current),reinterpret_cast<LONG64>(handle));InterlockedIncrement(&redirects);}else fail("Forge's movie decoder could not open the verified campaign opening movie.");}
     SetLastError(error);return handle;
 }
@@ -60,7 +67,7 @@ static void run(Request& request){require(request.magic==0x55563548 && request.v
         content::Wire wire(data);require(wire.number<uint32_t>()==0x564d3548 && wire.number<uint32_t>()==1 && wire.string()=="Microsoft.Halo5Forge_1.194.6192.2_x64__8wekyb3d8bbwe","The campaign movie configuration is incompatible.");auto root=content::wide(wire.string());auto relative=wire.string();require(root.size()>3 && root[1]==':' && root[2]=='\\' && relative.rfind("game/movies/",0)==0 && content::suffix(relative,"/cin_010_halsey_60.bk2"),"The campaign movie must belong to its generated cache.");file.target=root+L"\\"+content::relative(relative);file.length=wire.number<uint64_t>();auto hash=wire.blob(32);require(hash.size()==32 && wire.end(),"The campaign movie configuration has an invalid digest or trailing data.");memcpy(file.digest.data(),hash.data(),32);
         creation=request.creation;digest=request.sha256;InterlockedExchange(&phase,1);auto thread=CreateThread(nullptr,0,background,nullptr,0,nullptr);require(thread!=nullptr,"Could not start movie verification.");CloseHandle(thread);
     }
-    request.phase=InterlockedCompareExchange(&phase,0,0);request.redirects=redirects;request.viewport=viewport;request.clock=clockResult;if(request.phase==3){request.status=ERROR_INVALID_STATE;AcquireSRWLockShared(&failureLock);strncpy_s(request.message,failure,_TRUNCATE);ReleaseSRWLockShared(&failureLock);}
+    request.phase=InterlockedCompareExchange(&phase,0,0);request.redirects=redirects;request.viewport=viewport;request.clock=clockResult;if(request.phase==2){AcquireSRWLockShared(&openLock);_snprintf_s(request.message,_TRUNCATE,"movie opens %ld; last %s; flags 0x%08x",static_cast<long>(opens),opens?lastOpen:"(none)",lastFlags);ReleaseSRWLockShared(&openLock);}if(request.phase==3){request.status=ERROR_INVALID_STATE;AcquireSRWLockShared(&failureLock);strncpy_s(request.message,failure,_TRUNCATE);ReleaseSRWLockShared(&failureLock);}
 }
 }
 extern "C" __declspec(dllexport) DWORD WINAPI H5Movie(h5runtime::movie::Request* request){using namespace h5runtime::movie;if(!request)return ERROR_INVALID_PARAMETER;AcquireSRWLockExclusive(&operationLock);request->status=0;request->message[0]=0;

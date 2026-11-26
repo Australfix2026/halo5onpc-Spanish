@@ -6,8 +6,11 @@ using H5SoloLauncher.Core.Preparation;
 
 namespace H5SoloLauncher.Worker;
 
-internal sealed class PreparationServices : IPreparationServices
+internal sealed class PreparationServices : IPreparationServices, IDisposable
 {
+    private IDisposable? execution;
+    public void Dispose() => Interlocked.Exchange(ref execution, null)?.Dispose();
+
     public IndexResult Index(IndexRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation) => new SourceIndexer().Run(request, progress, cancellation);
     public PlanResult Plan(PlanRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation) => new BuildPlanner().Run(request, progress, cancellation);
     public ForgeResult Forge(ForgeRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation) => new ForgePreparation().Run(request, () =>
@@ -15,6 +18,7 @@ internal sealed class PreparationServices : IPreparationServices
         var launched = WindowsForgeLaunch.Run(new(request.ForgeRoot, request.PackageFullName), progress, cancellation);
         if (launched.State == "Paused") throw new OperationCanceledException(cancellation);
         if (launched.State != "Running") throw new CacheException(launched.Code ?? "FORGE_LAUNCH_FAILED", launched.Message ?? "Forge could not start.");
+        execution ??= WindowsPackageExecution.Acquire(PackageTarget.Forge(request.ForgeRoot, request.PackageFullName));
         return new ForgeFiles(request, cancellation);
     }, progress, cancellation);
     public InputResult Inputs(InputRequest request, IProgress<IndexProgress> progress, CancellationToken cancellation) => new InputCacheBuilder().Run(request, progress, cancellation);

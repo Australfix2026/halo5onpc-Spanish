@@ -23,13 +23,13 @@ public sealed partial class CacheViewModel
     public bool CanPrimary => CanChoose && HasDirectory && forgePackage.Length > 0 && (preparedId is not null || CanPrepare) && worker is ICampaignPlayWorker;
     public string PrimaryLabel => IsWatching?"Running":preparedId is null ? "Prepare & play" : "Play";
     public string PauseLabel => IsWatching?"Stop monitoring":IsPlaying ? "Stop waiting" : "Pause";
-    public string PreparationStatus => IsStopping ? "Stopping after the current operation…" : IsWatching?"Running in Forge.":IsPreparing || IsPlaying ? progress?.Stage ?? "Preparing campaign…" : playResult is not null ? playResult.State switch {"Ready"=>"Solo is ready.","Exited"=>"Ready to play again.","Detached"=>"Game monitoring stopped.",_=>"Startup needs attention."} : preparation?.State switch
+    public string PreparationStatus => IsStopping ? "Stopping after the current operation…" : IsBackingUp ? "Backing up campaign saves…" : IsWatching?"Running in Forge.":IsPreparing || IsPlaying ? progress?.Stage ?? "Preparing campaign…" : playResult is not null ? playResult.State switch {"Ready"=>"Solo is ready.","Exited"=>"Ready to play again.","Detached"=>"Game monitoring stopped.",_=>"Startup needs attention."} : preparation?.State switch
     {
         "Paused" => "Preparation paused.", "Failed" => "Preparation needs attention.",
         "Ready" => "Ready to play.",
         _ => preparedId is null?"Prepare Osiris through Guardians.":"Ready to play."
     };
-    public string PreparationMessage => IsPreparing || IsPlaying
+    public string PreparationMessage => IsBackingUp ? "Copying Forge's saved data before Play. Forge starts right after." : IsPreparing || IsPlaying
         ? (progress?.Total > 0 ? $"{progress.Completed:N0} / {progress.Total:N0}\n{progress.File}" : progress?.File ?? "Completed stages are kept if you pause.")
         : playResult?.Message ?? preparation?.Message ?? (preparedId is null ? "Choose an existing playable cache, or choose a dump and cache destination to build one." : "Your cache is ready. No dump is needed to play. Play starts Forge and opens Solo automatically.");
     public string PreparationDetails => preparation is null ? string.Empty : $"Preparation: {preparation.State}\nStage: {preparation.Phase}\n{preparation.Message}\n" +
@@ -58,21 +58,25 @@ public sealed partial class CacheViewModel
     public Task PrimaryAsync()
     {
         if(!CanPrimary)return Task.CompletedTask;
+        // Forge picks its voice language at startup; warn before anything starts it (preparation can start it too).
+        if(!LanguageReadyForPlay())return Task.CompletedTask;
         active=PrepareAndPlayAsync();return active;
     }
     private async Task PrepareAndPlayAsync()
     {
         var revision=pauseRevision;
+        await BackupBeforePlayAsync();
         if(preparedId is null)await PrepareCoreAsync();
         if(revision!=pauseRevision)return;
         if(preparedId is not null && CanPrimary)await PlayCoreAsync();
         if(revision!=pauseRevision)return;
         if(preparedId is not null && playResult is {State:"Ready",ProcessId:not null,ProcessCreated:not null} && worker is ICampaignWatchWorker watcher)
-            await WatchCoreAsync(watcher,new(new(Locations(),preparedId),playResult.ProcessId.Value,playResult.ProcessCreated.Value));
+            await WatchCoreAsync(watcher,new(new(Locations(),preparedId),playResult.ProcessId.Value,playResult.ProcessCreated.Value,InForgeChecks));
     }
     private async Task WatchCoreAsync(ICampaignWatchWorker watcher,CampaignWatchRequest request)
     {
         stop=new();IsBusy=true;IsWatching=true;Refresh();
+        using var keys=keyFix?KeyboardFactory(request.ProcessId):null;
         try{
             var result=await watcher.WatchAsync(request,new Progress<IndexProgress>(_=>{}),stop.Token);
             playResult=result with {Details=PlayDetails+"\n"+result.Details};
@@ -84,7 +88,7 @@ public sealed partial class CacheViewModel
     {
         if(preparedId is null || worker is not ICampaignPlayWorker player)return;
         stop=new();IsBusy=true;IsPlaying=true;IsStopping=false;playResult=null;progress=null;Refresh();
-        try{playResult=await player.PlayAsync(new(Locations(),preparedId),new Progress<IndexProgress>(value=>{progress=value;Refresh();}),stop.Token);}
+        try{playResult=await player.PlayAsync(new(Locations(),preparedId,Preflight(),PlayOptions()),new Progress<IndexProgress>(value=>{progress=value;Refresh();}),stop.Token);}
         catch(OperationCanceledException){playResult=new("Paused","Startup","Startup paused. Close Forge before trying again if setup was interrupted.");}
         catch(Exception error){playResult=new("Failed","Startup",error.Message,Code:error is CacheException known?known.Code:"CAMPAIGN_PLAY_FAILED",Details:error.ToString());}
         finally{stop.Dispose();stop=null;IsBusy=false;IsPlaying=false;IsStopping=false;progress=null;Refresh();}

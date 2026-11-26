@@ -6,9 +6,28 @@ using H5SoloLauncher.Core.Storage;
 namespace H5SoloLauncher.Core.Runtime;
 public sealed record PreparedCampaign(int Format,string Rules,string SourceFingerprint,string PackageFullName,string SourcePlanId,string EffectivePlanId,
     string AssetsId,string ShadersId,string ModulesId,string AudioId,string CatalogueId,string MenuSourcesId,string ArtworkId,string MenuConfigId,string UiConfigId,string MovieConfigId,string CompletionConfigId,string DisplayConfigId);
-public sealed record CampaignPlayRequest(PrepareRequest Locations,string PreparedId);
+// Preflight carries the launcher-side checks made before Play (version, Windows language, save backup) into the play log.
+public sealed record CampaignPlayRequest(PrepareRequest Locations,string PreparedId,PlayPreflight? Preflight=null,PlayOptions? Options=null);
+/// <summary>
+/// Launcher options for one game; the defaults are the safe ones. PrecompileGraphics ("Precompilar gráficos") learns
+/// Forge's graphics pipelines and creates them ahead in later games. ReleaseMenusOnExit ("Arreglo al salir al menú",
+/// H5-014) lets Forge free the retained pause menus once the mission is left.
+/// </summary>
+/// KeyFix ("Arreglo de teclas") runs in the launcher; it is carried here only so play.log records it.
+public sealed record PlayOptions(bool PrecompileGraphics=false,bool ReleaseMenusOnExit=false,bool KeyFix=false)
+{
+    public const uint TimingOption=2,LearnOption=4,PrecompileOption=8;
+    public const byte UiLogOption=1,UiReleaseOption=2;
+    /// <summary>Facial deformation helper: pipeline timing always (one line per check in play.log); learning and precreation with the option.</summary>
+    public uint DeformationOptions=>TimingOption|(PrecompileGraphics?LearnOption|PrecompileOption:0);
+    /// <summary>Menu retention helper: its state log always (one line per change); the release with the option.</summary>
+    public byte UiOptions=>(byte)(UiLogOption|(ReleaseMenusOnExit?UiReleaseOption:0));
+}
+/// <summary>What the launcher checked before starting Forge. Backup is "Saved", "Skipped", "Failed" or "Off".</summary>
+public sealed record PlayPreflight(string LauncherVersion,string LanguageCheck,string? WindowsLanguage,string? ExpectedWindowsLanguage,bool ContinuedDespiteLanguage,string Backup,string? BackupPath=null,string? BackupMessage=null);
 public sealed record CampaignPlayResult(string State,string Phase,string Message,int? ProcessId=null,string? Code=null,string? Details=null,long? ProcessCreated=null);
-public sealed record CampaignWatchRequest(CampaignPlayRequest Campaign,int ProcessId,long ProcessCreated);
+// InForgeChecks=false keeps the suspension guard and exit watch but never queries the helpers inside Forge.
+public sealed record CampaignWatchRequest(CampaignPlayRequest Campaign,int ProcessId,long ProcessCreated,bool InForgeChecks=true);
 public interface ICampaignPlayWorker
 {
     Task<CampaignPlayResult> PlayAsync(CampaignPlayRequest request,IProgress<IndexProgress> progress,CancellationToken cancellation);

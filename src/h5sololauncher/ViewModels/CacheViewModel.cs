@@ -6,7 +6,8 @@ using H5SoloLauncher.Services;
 
 namespace H5SoloLauncher.ViewModels;
 
-public sealed partial class CacheViewModel(ILauncherSettingsStore settings, IIndexWorker worker) : INotifyPropertyChanged
+// userLanguages and saveBackup are optional so diagnostics-only hosts and older tests keep the previous Play behaviour.
+public sealed partial class CacheViewModel(ILauncherSettingsStore settings, IIndexWorker worker, IUserLanguageSource? userLanguages = null, ISaveBackupService? saveBackup = null) : INotifyPropertyChanged
 {
     private string source = string.Empty, forge = string.Empty;
     private bool contextReady, cacheReady;
@@ -51,7 +52,7 @@ public sealed partial class CacheViewModel(ILauncherSettingsStore settings, IInd
     public string Details => $"Cache folder: {Directory}\nCache state: {result?.State ?? summary?.State ?? "Not indexed"}\n" +
         (HasDirectory ? $"Log file: {Path.Combine(Directory, "logs", "index.log")}\n" : string.Empty) +
         $"Source: {source}\n{Space}\n{Message}\n" + (summary is null ? string.Empty : $"Index source: {summary.SourceRoot}\nPackage: {summary.PackageVersion}\nBlocks: {summary.Blocks:N0}\nCompleted: {summary.CompletedUtc}\n") +
-        (result?.Code is null ? string.Empty : $"Error: {result.Code}\n{result.Details}") + "\n" + PreparationDetails + "\n" + PlayDetails + "\n" + PlanDetails + "\n" + ForgeDetails + "\n" + InputDetails;
+        (result?.Code is null ? string.Empty : $"Error: {result.Code}\n{result.Details}") + "\n" + PreparationDetails + "\n" + PreflightDetails + "\n" + PlayDetails + "\n" + PlanDetails + "\n" + ForgeDetails + "\n" + InputDetails;
 
     public void Configure(string sourceDirectory, string forgeDirectory, bool ready, string packageFullName = "", bool? canUseCache = null)
     {
@@ -70,6 +71,11 @@ public sealed partial class CacheViewModel(ILauncherSettingsStore settings, IInd
         try
         {
             KeepRebuildData = await settings.LoadKeepRebuildDataAsync();
+            inForgeChecks = await settings.LoadInForgeChecksAsync();
+            backupSaves = await settings.LoadBackupSavesAsync();
+            precompileGraphics = await settings.LoadPrecompileGraphicsAsync();
+            releaseMenusOnExit = await settings.LoadReleaseMenusOnExitAsync();
+            keyFix = await settings.LoadKeyFixAsync();
             Directory = await settings.LoadCacheDirectoryAsync() ?? string.Empty;
             if (HasDirectory)
             {

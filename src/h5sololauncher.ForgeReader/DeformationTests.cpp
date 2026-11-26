@@ -2,6 +2,9 @@
 #undef NDEBUG
 #endif
 #include "DeformationOutput.h"
+#include "PipelineTiming.h"
+#include <fstream>
+#include <vector>
 #include <dxgi1_4.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -54,5 +57,51 @@ int main(){
     for(UINT i=0;i<4096;++i)if(!(i>=128 && i<292) && !(i>=512 && i<676))assert(data[i]==(i>=2048 && i<2064?0:0xa5));
     readback->Unmap(0,&none);assert(!validSize(0) && !validSize(33) && !validSize(UINT_MAX));
     bool rejected=false;try{outputView(4096,160,0,160);}catch(const std::exception&){rejected=true;}assert(rejected);
-    puts("PASS: GPU deformation output, animated weights, shared pool slices, counter reset/reuse and untouched neighboring bytes.");
+    // H5-019 diagnostics: the recorded layout names every entry, its components and the buffer strides.
+    UINT strides[4]={32,0,0,0};D3D12_STREAM_OUTPUT_DESC so{entries,2,strides,4,D3D12_SO_NO_RASTERIZED_STREAM};
+    assert(describe(so,1200,3400)=="so entries=2 [0] s0 POSITION0 c0+4 slot0 [1] s0 NORMAL0 c0+4 slot0 strides=32,0,0,0 vs=1200 gs=3400");
+    D3D12_SO_DECLARATION_ENTRY gap[]={{0,nullptr,0,0,2,0}};D3D12_STREAM_OUTPUT_DESC partial{gap,1,strides,1,0};
+    assert(describe(partial,0,0)=="so entries=1 [0] s0 (gap)0 c0+2 slot0 strides=32 vs=0 gs=0");
+    {   // Performance stage 1: the timing wrapper keys pipelines by content, counts recreations and dumps each event once.
+        namespace p=h5runtime::pipelines;QueryPerformanceFrequency(&p::frequency);
+        p::original=reinterpret_cast<p::CreateCall>((*reinterpret_cast<void***>(device.Get()))[10]);
+        auto bytes=static_cast<const unsigned char*>(vs->GetBufferPointer());std::vector<unsigned char> copy(bytes,bytes+vs->GetBufferSize());
+        auto again=psoDesc;again.VS={copy.data(),copy.size()};assert(h5runtime::pipelineStore::contentKey(psoDesc)==h5runtime::pipelineStore::contentKey(again));
+        auto other=psoDesc;other.RasterizerState.FrontCounterClockwise=!other.RasterizerState.FrontCounterClockwise;assert(h5runtime::pipelineStore::contentKey(other)!=h5runtime::pipelineStore::contentKey(psoDesc));
+        ComPtr<ID3D12PipelineState> first,second;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&first)));check(p::create(device.Get(),&again,IID_PPV_ARGS(&second)));
+        assert(first && second && p::calls==2 && p::repeats==1 && p::created.size()==1 && p::failures==0);
+        assert(p::summary().rfind("pso n=2 distinct=1 repeats=1 ",0)==0);
+        wchar_t temp[MAX_PATH]{};GetTempPathW(MAX_PATH,temp);std::wstring path=std::wstring(temp)+L"h5-pso-test.csv";DeleteFileW(path.c_str());
+        p::dump(path);p::dump(path);
+        std::ifstream csv(path);std::string line,last;int lines=0;while(std::getline(csv,line)){lines++;last=line;}csv.close();DeleteFileW(path.c_str());
+        assert(lines==2 && last.substr(last.rfind(',')+1).rfind("2",0)==0);
+    }
+    {   // "Precompilar graficos": store round trip, damaged files, library fallback, learning, precreation and reuse.
+        namespace s=h5runtime::pipelineStore;namespace p=h5runtime::pipelines;
+        auto other=psoDesc;other.RasterizerState.FrontCounterClockwise=!other.RasterizerState.FrontCounterClockwise;
+        s::Store store;auto key=s::contentKey(psoDesc);assert(s::add(store,psoDesc,key,0) && !s::add(store,psoDesc,key,0) && s::add(store,other,s::contentKey(other),0));
+        assert(store.records.size()==2 && store.shaders.size()==1 && store.nextRoot==1);
+        auto bytes=s::save(store);s::Store loaded;assert(s::load(bytes.data(),bytes.size(),loaded) && loaded.records.size()==2 && loaded.nextRoot==1);
+        s::Built built;assert(s::build(loaded,loaded.records[0],root.Get(),built) && s::contentKey(built.desc)==key);
+        ComPtr<ID3D12PipelineState> rebuilt;check(device->CreateGraphicsPipelineState(&built.desc,IID_PPV_ARGS(&rebuilt)));
+        for(size_t at:{size_t(0),size_t(13),bytes.size()/2,bytes.size()-1}){auto bad=bytes;bad[at]^=0x40;s::Store out;assert(!s::load(bad.data(),bad.size(),out) && out.records.empty());}
+        {s::Store out;assert(!s::load(bytes.data(),bytes.size()-9,out));auto longer=bytes;longer.push_back(0);assert(!s::load(longer.data(),longer.size(),out));assert(!s::load(nullptr,0,out) && out.records.empty());}
+        std::vector<unsigned char> garbage(64,0x5a);const char* state="off";auto library=p::openLibrary(device.Get(),garbage,state);
+        assert((library && strcmp(state,"reset")==0 && garbage.empty()) || (!library && strcmp(state,"unsupported")==0));
+        if(library)library->Release();
+        // Session 1 learns both pipelines. Session 2 maps the root signature on Forge's first creation, precreates the rest and serves it.
+        p::reset(p::optionTiming|p::optionLearn);p::device=device.Get();
+        ComPtr<ID3D12PipelineState> a,b;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&a)));check(p::create(device.Get(),&other,IID_PPV_ARGS(&b)));
+        assert(p::store.records.size()==2 && p::learnedNew==2 && p::storeDirty==1 && p::reused==0);
+        auto learned=s::save(p::store);
+        p::reset(p::optionTiming|p::optionLearn|p::optionPrecompile);p::device=device.Get();assert(s::load(learned.data(),learned.size(),p::store));
+        p::wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);assert(p::wake);
+        ComPtr<ID3D12PipelineState> c;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&c)));
+        assert(p::pending.size()==1 && p::reused==0);p::drain();assert(p::pending.empty() && p::precreated==2 && p::precreateFailed==0);
+        ComPtr<ID3D12PipelineState> d;check(p::create(device.Get(),&other,IID_PPV_ARGS(&d)));
+        assert(d && p::reused==1 && p::learnedNew==0 && p::store.records.size()==2);
+        assert(p::summary().find("reused=1")!=std::string::npos);
+        CloseHandle(p::wake);p::wake=nullptr;p::reset(0);
+    }
+    puts("PASS: GPU deformation output, pipeline timing keys/repeats/dump, pipeline store/precreation/reuse, animated weights, shared pool slices, counter reset/reuse and untouched neighboring bytes.");
 }

@@ -24,6 +24,30 @@ public sealed class BuildPlannerTests
         Assert.EndsWith("w3_innerworld/w3_innerworld",plan.Bundle.Scenarios.Last());
     }
     [Fact]
+    public void DonorMustCoverTheRequestedScenariosEvenWithTheSameBundleIdAndRevision()
+    {
+        using var fixture = new PlanFixture();
+        var bundle = ContentBundles.All[0];
+        var reduced = bundle with { Scenarios = [bundle.Scenarios[0]] };
+        var callback = new PlanFixture.Callback(_ => { });
+        var planner = new BuildPlanner();
+        Assert.Equal("Planned", planner.Run(fixture.Request, callback, default, reduced).State);
+
+        var sibling = Path.Combine(fixture.Files.Destination, "donor-regression");
+        Directory.CreateDirectory(sibling);
+        var receiver = CacheFolders.Select(sibling, fixture.Files.Root, null);
+        Assert.Equal("Indexed", new SourceIndexer().Run(new(fixture.Files.Root, receiver.Root), callback, default).State);
+
+        var result = planner.Run(fixture.Request with { CacheRoot = receiver.Root }, callback, default, bundle);
+
+        Assert.Equal("Planned", result.State);
+        var path = SafePaths.Child(receiver.Root, result.Summary!.RelativePath);
+        var plan = JsonSerializer.Deserialize<SourceBuildPlan>(File.ReadAllText(path))!;
+        Assert.Equal(bundle.Scenarios, plan.Bundle.Scenarios);
+        Assert.Contains(plan.RootModules, module => module.Contains(bundle.Scenarios[^1], StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void MeridianStationExpansionPreservesTheGlassedPlan()
     {
         using var f=new PlanFixture();

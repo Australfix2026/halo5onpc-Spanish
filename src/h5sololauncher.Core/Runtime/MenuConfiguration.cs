@@ -56,7 +56,8 @@ public static class MenuConfiguration
                 }
                 if(role=="CampaignWpf")
                 {
-                    var data=candidate.DataReferences.Single(x=>x.FieldOffset==160).Target;blocks[data]=XmlChange(blocks[data],"Text=\"{halo:Loc found}\"","Text=\"\"");
+                    var data=candidate.DataReferences.Single(x=>x.FieldOffset==160).Target;
+                    blocks[data]=RewriteCampaignMarkup(blocks[data]);
                 }
                 if(role=="SkullStrings")
                 {
@@ -75,6 +76,11 @@ public static class MenuConfiguration
                 {
                     var target=binding.Target;var image=artwork.Tags.SingleOrDefault(x=>x.Identity.Group==binding.Source.Group && x.Identity.TagId==binding.Source.TagId);
                     var sound=target is null && image is null && binding.Source.Group=="snd!" && new[]{"824b8d73","a2871547","5ffafede","a875ae6a","b130f8bb"}.Contains(binding.Source.TagId);
+                    // Forge has no campaign difficulty/skull sounds. An empty (0xffffffff) sound reference makes Forge
+                    // dereference a missing sound tag and close when a difficulty is chosen (H5-013), so bind these
+                    // to Forge's own menu "select" sound instead. Only fall back to an empty reference if it is absent.
+                    var fallback=sound?item.Bindings.FirstOrDefault(x=>x.Source.Group=="snd!" && x.Source.TagId=="0005fc00" && x.Target is not null)?.Target:null;
+                    if(fallback is not null){target=fallback;sound=false;}
                     if(target is null && image is null && !sound)throw Invalid("A required campaign menu resource has no verified binding: "+binding.Name);
                     if(sound)optional++;
                     candidate.Field(binding.Block,binding.Offset,32);writer.Write(binding.Block);writer.Write(binding.Offset);writer.Write(Encoding.UTF8.GetByteCount(binding.Name??""));
@@ -108,6 +114,15 @@ public static class MenuConfiguration
             }
         }
         return(records.Values.SelectMany(x=>x).ToArray(),text.ToArray());
+    }
+    public static byte[] RewriteCampaignMarkup(byte[] bytes)
+    {
+        var result=XmlChange(bytes,"Text=\"{halo:Loc found}\"","Text=\"\"");
+        // Sound actions resolve literal tag IDs in XAML, independently of the
+        // bound reference fields. Forge has only its resident selection sound.
+        foreach(var missing in new[]{"a2871547","5ffafede","a875ae6a","b130f8bb","824b8d73"})
+            result=XmlChange(result,"Source=\"tagsound://Gx"+missing+"\"","Source=\"tagsound://Gx0005fc00\"");
+        return result;
     }
     private static byte[] XmlChange(byte[] bytes,string from,string to)
     {

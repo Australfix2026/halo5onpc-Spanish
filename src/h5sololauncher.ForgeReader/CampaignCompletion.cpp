@@ -34,4 +34,6 @@ static void run(Request& request){require(request.magic==0x52503548 && request.v
 extern "C" __declspec(dllexport) DWORD WINAPI H5Completion(h5runtime::completion::Request* request){using namespace h5runtime::completion;if(!request)return ERROR_INVALID_PARAMETER;AcquireSRWLockExclusive(&operationLock);request->status=0;request->message[0]=0;
     try{run(*request);}catch(const std::exception& error){request->status=ERROR_INVALID_STATE;strncpy_s(request->message,error.what(),_TRUNCATE);}catch(...){request->status=ERROR_UNHANDLED_EXCEPTION;}ReleaseSRWLockExclusive(&operationLock);return request->status;
 }
+// H5-014: CampaignUi asks this (no locks, no side effects) to release the menu retention when Forge leaves a mission.
+extern "C" __declspec(dllexport) LONG WINAPI H5CompletionLeaving(){return h5runtime::completion::leaveSignals;}
 BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){h5runtime::completion::library=instance;DisableThreadLibraryCalls(instance);}return TRUE;}

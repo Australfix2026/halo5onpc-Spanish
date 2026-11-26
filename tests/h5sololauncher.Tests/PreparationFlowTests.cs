@@ -81,6 +81,54 @@ public sealed class PreparationFlowTests
         Assert.True(model.CanPrimary);Assert.False(model.IsBusy);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task EmptyLanguageBindingDoesNotEraseFailedPreparation(string? bindingValue)
+    {
+        using var fixture=new IndexFixture();var worker=new Worker();var model=await Model(fixture,worker);
+        model.SelectedLanguage="English(US)";
+        worker.Prepared.SetResult(new("Failed","Catalogue","Forge closed","FORGE_NOT_RUNNING","retained diagnostic"));
+        await model.PrepareAsync();
+        model.SelectedLanguage=bindingValue!;
+        Assert.Equal("English(US)",model.SelectedLanguage);
+        Assert.Contains("FORGE_NOT_RUNNING",model.PreparationDetails);
+        Assert.Contains("retained diagnostic",model.Details);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task EmptyLanguageBindingDoesNotErasePreparedCache(string? bindingValue)
+    {
+        using var fixture=new IndexFixture();var worker=new Worker();var model=await Model(fixture,worker);
+        model.SelectedLanguage="English(US)";
+        worker.Prepared.SetResult(new("Ready","Ready","Prepared",PreparedId:new string('E',64)));
+        await model.PrepareAsync();
+        model.SelectedLanguage=bindingValue!;
+        Assert.Equal("English(US)",model.SelectedLanguage);
+        Assert.Equal("Play",model.PrimaryLabel);
+    }
+    [Fact]
+    public async Task RealWorkerPersistsFailedPreparationResultInItsOwnedCache()
+    {
+        using var fixture=new IndexFixture();
+        H5SoloLauncher.Core.Storage.CacheFolders.Select(fixture.Destination,fixture.Root,null);
+        var result=await new IndexWorkerClient(Environment.GetEnvironmentVariable("H5SOLO_TEST_WORKER"))
+            .PrepareAsync(new(fixture.Root,fixture.Cache,string.Empty,"invalid"),new Progress<IndexProgress>(_=>{}),default);
+        // This real-worker test failed intermittently in full runs without leaving its reason (the build script aborted
+        // before the TRX was written). Every assertion now carries the worker's own result so a recurrence explains itself.
+        var worker=$"Worker result: {result.State} / {result.Phase} / {result.Code}: {result.Message}\n{result.Details}";
+        Assert.True(result.State=="Failed",worker);
+        var logPath=Path.Combine(fixture.Cache,"logs","index.log");
+        Assert.True(File.Exists(logPath),"index.log was not written. "+worker);
+        var log=File.ReadAllText(logPath);
+        Assert.True(log.Contains("Preparation result:",StringComparison.Ordinal),"No preparation result in index.log. "+worker+"\nLog:\n"+log);
+        Assert.True(log.Contains("\"State\":\"Failed\"",StringComparison.Ordinal),worker+"\nLog:\n"+log);
+        Assert.True(result.Code is not null && log.Contains(result.Code,StringComparison.Ordinal),worker+"\nLog:\n"+log);
+    }
     private sealed class Worker:IIndexWorker,IPreparationWorker,ICampaignPlayWorker,ICampaignWatchWorker
     {
         public List<string> Calls {get;}=[];

@@ -32,6 +32,14 @@ public static class ConvertedAssets
             var schemas = InputFiles.Read<NativeSchemaSnapshot>(cache.Root, InputFiles.PathFor("native-schemas", plan.SchemaId), 4 * 1024 * 1024, plan.SchemaId);
             var converter = new StructuralConverter(schemas); var files = catalog.Files.ToDictionary(x => x.Path);
             var chiefAnimation = ChiefAnimationCompatibility.Load(cache.Root, plan, cancellation);
+            var neighbours = NeighbourPlans(cache.Root, plan); var shared = 0; var clearedReferences = 0;
+            // Modules whose tags reference resources missing from both the dump and Forge get those references
+            // cleared (MissingReferences, experimental). Only those modules change key; all others are reused.
+            var missing = plan.Unresolved.Select(x => x.Identity).ToHashSet();
+            // The verified effective plan includes dependencies even when the planner reused a complete neighbouring plan.
+            bool Affected(IEnumerable<EffectiveTag> group) =>
+                missing.Count > 0 && group.Any(tag => tag.Metadata.Dependencies.Any(dependency => missing.Contains(dependency.Identity)));
+            string Wrap(string value, bool affected) => affected ? InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { InputKey = value, MissingReferenceRules = MissingReferences.Rules })) : value;
             List<string> batches = []; long bytes = 0;
             foreach (var group in plan.Tags.GroupBy(x => x.File).OrderBy(x => x.Key, StringComparer.Ordinal))
             {
@@ -41,6 +49,7 @@ public static class ConvertedAssets
                 var key = InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { Rules, Plan = request.EffectivePlanId, File = group.Key, metadata.Digest }));
                 if (chiefAnimation is not null && group.Any(ChiefAnimationCompatibility.AppliesTo))
                     key = InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { InputKey = key, AnimationRules = ChiefAnimationCompatibility.Rules }));
+                var affected = Affected(group); key = Wrap(key, affected);
                 var checkpoint = InputFiles.PathFor("asset-checkpoints", key);
                 ConvertedAssetBatch? batch = null;
                 if (File.Exists(SafePaths.Child(cache.Root, checkpoint)))
@@ -52,6 +61,20 @@ public static class ConvertedAssets
                         { Verify(cache.Root, old, cancellation); batch = old; reused++; }
                     }
                     catch (Exception e) when (e is IOException or CacheException or JsonException) { /* Rebuild this module's owned conversion pack. */ }
+                }
+                if (batch is null)
+                {
+                    // Another cache converted this exact source module under an effective plan that differs only by voice
+                    // language. Reuse its pack (hard link or copy) after the full per-asset SHA-256 verification.
+                    foreach (var neighbour in neighbours)
+                    {
+                        var other = InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { Rules, Plan = neighbour.PlanId, File = group.Key, metadata.Digest }));
+                        if (chiefAnimation is not null && group.Any(ChiefAnimationCompatibility.AppliesTo))
+                            other = InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { InputKey = other, AnimationRules = ChiefAnimationCompatibility.Rules }));
+                        other = Wrap(other, affected);
+                        batch = Borrow(cache.Root, neighbour.Root, other, key, group.Key, metadata.Digest, cancellation);
+                        if (batch is not null) { InputFiles.Write(cache.Root, checkpoint, JsonSerializer.SerializeToUtf8Bytes(batch)); reused++; shared++; break; }
+                    }
                 }
                 if (batch is null)
                 {
@@ -74,6 +97,11 @@ public static class ConvertedAssets
                             tagBytes = chiefAnimation!.Replace(payload.Bytes, ModulePayloadReader.ReadResource(stream, metadata, localResource, cancellation).Bytes);
                         }
                         var document = new TagDocument(tagBytes); var converted = converter.Convert(tag.Identity.Group, document);
+                        if (affected && converted.Bytes is not null)
+                        {
+                            var (patched, count) = MissingReferences.Clear(converted.Bytes, missing);
+                            if (count > 0) { converted = converted with { Bytes = patched }; clearedReferences += count; }
+                        }
                         int[] Children(ModuleEntry value) => Enumerable.Range(value.ResourceIndex, value.ResourceCount).Select(metadata.Resource).ToArray();
                         void Add(ModuleEntry value, byte[]? data, string method)
                         {
@@ -145,11 +173,82 @@ public static class ConvertedAssets
             }
             var manifest = new ConvertedAssetManifest(1, Rules, request.EffectivePlanId, batches.ToArray(), tags, resources, bytes);
             var id = InputFiles.Save(cache.Root, "asset-manifests", manifest);
-            CacheLog.Write(cache.Root, $"Converted campaign assets {id}: {tags} tags, {resources} resources, {bytes} bytes. Shader program conversion and module assembly remain required.");
+            CacheLog.Write(cache.Root, $"Converted campaign assets {id}: {tags} tags, {resources} resources, {bytes} bytes; {reused} module packs reused ({shared} from neighbouring caches); {clearedReferences} references to missing resources cleared. Shader program conversion and module assembly remain required.");
             return new("Converted", id, tags, resources, reused, Message: "Campaign tags and resources converted. Shader programs and game modules still need preparation.");
         }
         catch (OperationCanceledException) { return new("Paused", Tags: tags, Resources: resources, ReusedModules: reused, Message: "Asset conversion paused. Completed module packs were kept."); }
         catch (Exception e) { return new("Failed", Tags: tags, Resources: resources, ReusedModules: reused, Code: e is CacheException known ? known.Code : "ASSET_CONVERSION_FAILED", Message: e.Message, Details: current + Environment.NewLine + e); }
+    }
+
+    internal sealed record NeighbourPlan(string Root, string PlanId);
+
+    /// <summary>Neighbouring caches whose effective plan equals this one except for the voice language and its source plan ID.</summary>
+    internal static List<NeighbourPlan> NeighbourPlans(string root, EffectivePlan plan)
+    {
+        List<NeighbourPlan> result = [];
+        try
+        {
+            var mine = LanguageNeutralId(plan, NativeContent(root, plan.NativeManifestId));
+            foreach (var other in NeighbourCaches.Roots(root))
+            {
+                var folder = SafePaths.Child(other, "inputs/effective-plans"); if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+                {
+                    try
+                    {
+                        var id = Path.GetFileNameWithoutExtension(file).ToUpperInvariant();
+                        if (id.Length != 64 || new FileInfo(file).Length > 128L * 1024 * 1024) continue;
+                        var candidate = InputFiles.Read<EffectivePlan>(other, InputFiles.PathFor("effective-plans", id), 128L * 1024 * 1024, id);
+                        if (candidate.Rules == plan.Rules && candidate.InputFingerprint == plan.InputFingerprint && mine is not null &&
+                            LanguageNeutralId(candidate, NativeContent(other, candidate.NativeManifestId)) == mine) { result.Add(new(other, id)); break; }
+                    }
+                    catch (Exception e) when (e is IOException or CacheException or JsonException or UnauthorizedAccessException) { }
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or CacheException or UnauthorizedAccessException) { }
+        return result;
+    }
+    public static string LanguageNeutralId(EffectivePlan plan) => InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(plan with { Language = "", SourcePlanId = "" }));
+    /// <summary>
+    /// As above, but with the native manifest ID replaced by its content. The ID also covers each cache's private
+    /// file name for its copy of Forge's modules (it changed when Forge was moved to another drive), while the
+    /// module paths, SHA-256, table digests and lengths are what conversion actually depends on.
+    /// </summary>
+    internal static string? LanguageNeutralId(EffectivePlan plan, string? nativeContent) =>
+        nativeContent is null ? null : InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(plan with { Language = "", SourcePlanId = "", NativeManifestId = nativeContent }));
+    internal static string? NativeContent(string root, string manifestId)
+    {
+        try
+        {
+            var manifest = InputFiles.Read<NativeModuleManifest>(root, InputFiles.PathFor("native-manifests", manifestId), 1024 * 1024, manifestId);
+            return InputFiles.Hash(JsonSerializer.SerializeToUtf8Bytes(new { manifest.Format, manifest.Rules, manifest.PackageFullName, manifest.CatalogId,
+                Modules = manifest.Modules.Select(x => new { x.Path, x.Sha256, x.TableDigest, x.Length }).ToArray() }));
+        }
+        catch (Exception e) when (e is IOException or CacheException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static ConvertedAssetBatch? Borrow(string root, string otherRoot, string otherKey, string key, string file, string digest, CancellationToken cancellation)
+    {
+        string? placed = null;
+        try
+        {
+            var checkpoint = InputFiles.PathFor("asset-checkpoints", otherKey);
+            if (!File.Exists(SafePaths.Child(otherRoot, checkpoint))) return null;
+            var old = InputFiles.Read<ConvertedAssetBatch>(otherRoot, checkpoint, 32 * 1024 * 1024);
+            if (old.Rules != Rules || old.Key != otherKey || old.SourceFile != file || old.SourceDigest != digest) return null;
+            var pack = InputFiles.PathFor("asset-packs", old.PackId, ".pack"); var target = SafePaths.Child(root, pack); var source = SafePaths.Child(otherRoot, pack);
+            if (!File.Exists(target)) { if (!File.Exists(source)) return null; NeighbourCaches.LinkOrCopy(source, target); placed = target; }
+            var batch = old with { Key = key };
+            Verify(root, batch, cancellation); // full per-asset SHA-256 of the file now in this cache
+            return batch;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception e) when (e is IOException or CacheException or JsonException or UnauthorizedAccessException)
+        {
+            if (placed is not null) try { File.Delete(placed); } catch (IOException) { }
+            return null;
+        }
     }
 
     public static byte[] Read(string root, ConvertedAssetBatch batch, ConvertedAsset asset, CancellationToken cancellation = default)

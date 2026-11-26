@@ -9,7 +9,8 @@ internal static class CacheMaintenance
     public static H5SoloLauncher.Core.Preparation.PreparationResult Prepare(
         H5SoloLauncher.Core.Preparation.PrepareRequest request,IProgress<H5SoloLauncher.Core.IndexProgress> progress,CancellationToken cancellation)
     {
-        var result=new H5SoloLauncher.Core.Preparation.PreparationCoordinator(new PreparationServices()).Run(request,progress,cancellation);
+        using var services = new PreparationServices();
+        var result=new H5SoloLauncher.Core.Preparation.PreparationCoordinator(services).Run(request,progress,cancellation);
         if(result.State!="Ready") return result;
         return result with { Message="The campaign through Guardians is prepared. " + Pending(request.CacheRoot,request.ForgeRoot,request.PackageFullName) };
     }

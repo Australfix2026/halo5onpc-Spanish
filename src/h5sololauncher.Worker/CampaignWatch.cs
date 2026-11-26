@@ -5,6 +5,7 @@ using H5SoloLauncher.Core.Runtime;
 namespace H5SoloLauncher.Worker;
 internal static class CampaignWatch
 {
+    internal static readonly TimeSpan StatusInterval=TimeSpan.FromMinutes(5);
     internal static string Check(CampaignPlayRequest request,PreparedCampaign ready,CancellationToken cancellation)
     {
         var input=request.Locations;
@@ -18,10 +19,33 @@ internal static class CampaignWatch
         var audio=CampaignAudioRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var controls=CampaignControlsRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var display=CampaignDisplayRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("display-config",ready.DisplayConfigId),ready.DisplayConfigId,false,cancellation);
-        if(content!=4 || renderer.Phase!=1 || deformation.Phase!=1 || deformation.Errors!=0 || ui.Phase!=1 || ui.Rejected!=0 || movie.Phase!=2 || completion.Phase==0 || audio.Phase!=2 || audio.Result!=1 || controls.Phase!=1 || display.Phase!=2)
+        if(content!=4 || renderer.Phase!=1 || deformation.Phase!=1 || deformation.Errors!=0 || !CampaignUiRuntime.Healthy(ui) || movie.Phase!=2 || completion.Phase==0 || audio.Phase!=2 || audio.Result!=1 || controls.Phase!=1 || display.Phase!=2)
             throw new CacheException("CAMPAIGN_SESSION_INCOMPLETE","This Forge session has incomplete campaign support. Close Forge and use Play again.");
         return JsonSerializer.Serialize(new{content,renderer,deformation,ui,movie,completion,audio,controls,display});
     }
+    private static void RecordForgeImage(Process process, long expectedCreation)
+    {
+        try
+        {
+            if (process.StartTime.ToFileTimeUtc() != expectedCreation || process.MainModule is not { } image)
+                return;
+
+            PlayLog.Write(new
+            {
+                eventName = "Forge image",
+                processId = process.Id,
+                processCreated = expectedCreation,
+                imageBase = $"0x{image.BaseAddress.ToInt64():X}",
+                imageSize = image.ModuleMemorySize,
+                executable = Path.GetFileName(image.FileName)
+            });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            // Address diagnostics are optional. Failure must not stop the watcher or release its execution guard.
+        }
+    }
+
     public static CampaignPlayResult Run(CampaignWatchRequest request,IProgress<IndexProgress> progress,CancellationToken cancellation)
     {
         var last="";Process? process=null;
@@ -30,17 +54,27 @@ internal static class CampaignWatch
             var target=PackageTarget.Forge(request.Campaign.Locations.ForgeRoot,request.Campaign.Locations.PackageFullName);
             var expected=new H5SoloLauncher.Core.Forge.RunningForge(request.ProcessId,request.ProcessCreated);
             if(target.Find()!=expected)return new("Exited","Game","Forge has closed. Your prepared cache is ready for next time.");
+            using var execution=WindowsPackageExecution.Acquire(target);
             process=Process.GetProcessById(expected.ProcessId);
             // Retain a handle while Forge is alive so Windows preserves its exit code.
             // GetProcessById alone only associates this object with a PID.
             try{_ = process.SafeHandle;}
             catch(InvalidOperationException) when(process.HasExited){}
+            RecordForgeImage(process, expected.Created);
+            // Each status check injects nine helper calls into Forge, which can stall its frame/input loop briefly
+            // (felt as the reticle sticking every few seconds). Keep the UWP execution guard and the cheap
+            // process-exit watch every 5 s, but query the helpers only every five minutes after the first check.
+            var nextCheck=DateTime.MinValue;
             while(!process.HasExited){
                 cancellation.ThrowIfCancellationRequested();if(target.Find()!=expected)break;
-                string observed;
-                try{observed=Check(request.Campaign,ready,cancellation);}
-                catch(Exception error) when(error is not OperationCanceledException && process.HasExited){break;}
-                if(last!=observed){last=observed;PlayLog.Write(new{eventName="Runtime",request.ProcessId,status=observed});}
+                if(request.InForgeChecks && DateTime.UtcNow>=nextCheck)
+                {
+                    string observed;
+                    try{observed=Check(request.Campaign,ready,cancellation);}
+                    catch(Exception error) when(error is not OperationCanceledException && process.HasExited){break;}
+                    if(last!=observed){last=observed;PlayLog.Write(new{eventName="Runtime",request.ProcessId,status=observed});}
+                    nextCheck=DateTime.UtcNow+StatusInterval;
+                }
                 progress.Report(new("Running in Forge",0,0));
                 if(cancellation.WaitHandle.WaitOne(5000))cancellation.ThrowIfCancellationRequested();
                 process.Refresh();

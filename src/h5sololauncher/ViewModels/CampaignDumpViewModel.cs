@@ -44,14 +44,21 @@ public sealed class CampaignDumpViewModel(ICampaignDumpValidator validator, ILau
         (result.ErrorDetails is null ? string.Empty : $"\n{result.ErrorDetails}")) +
         (settingsError.Length == 0 ? string.Empty : $"\nSettings: {settingsError}");
 
-    public async Task RestoreAsync()
+    /// <summary>
+    /// True when startup loaded the saved folder without checking it: a prepared cache plays without the dump, and the
+    /// check reads every module header (tens of seconds on a hard drive). <see cref="EnsureCheckedAsync"/> runs it.
+    /// </summary>
+    public bool CheckDeferred { get; private set; }
+
+    public async Task RestoreAsync(bool validate = true)
     {
         if (IsChecking || cancellation.IsCancellationRequested) return;
         BeginCheck();
         try
         {
             directory = await settings.LoadCampaignDirectoryAsync() ?? string.Empty;
-            if (HasDirectory) await ValidateAsync(remember: false);
+            CheckDeferred = HasDirectory && !validate;
+            if (HasDirectory && validate) await ValidateAsync(remember: false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception exception)
@@ -65,7 +72,7 @@ public sealed class CampaignDumpViewModel(ICampaignDumpValidator validator, ILau
     public async Task CheckAsync(string selectedDirectory)
     {
         if (IsChecking || cancellation.IsCancellationRequested) return;
-        directory = selectedDirectory;
+        directory = selectedDirectory; CheckDeferred = false;
         BeginCheck();
         try { await ValidateAsync(remember: true); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -90,6 +97,8 @@ public sealed class CampaignDumpViewModel(ICampaignDumpValidator validator, ILau
             settingsError = exception.ToString();
         }
     }
+
+    public Task EnsureCheckedAsync() => CheckDeferred && !IsChecking ? RestoreAsync() : Task.CompletedTask;
 
     public void Cancel() => cancellation.Cancel();
 

@@ -1,11 +1,14 @@
 #pragma once
 #include "RuntimeSupport.h"
+#include <winioctl.h>
 #include <array>
 #include <set>
 #include <sstream>
 
 namespace h5runtime::content {
-struct File { std::wstring original, target; uint64_t length; std::array<unsigned char,32> digest; HANDLE locked = nullptr; BY_HANDLE_FILE_INFORMATION identity{}; };
+// trusted*: fingerprint recorded after an earlier full SHA-256 verification (configuration version 2).
+struct File { std::wstring original, target; uint64_t length; std::array<unsigned char,32> digest; HANDLE locked = nullptr; BY_HANDLE_FILE_INFORMATION identity{};
+    bool trusted = false; uint32_t trustedVolume = 0; uint64_t trustedIndex = 0; int64_t trustedWrite = 0, trustedUsn = 0; };
 struct Route { uint32_t id, mission, next; std::string scenario; std::vector<unsigned char> source, target; };
 inline std::vector<File> files;
 inline std::vector<Route> routes;
@@ -43,7 +46,8 @@ public:
 inline bool suffix(const std::string& value,const char* ending) {auto length=strlen(ending);return value.size()>=length && value.compare(value.size()-length,length,ending)==0;}
 inline void parse(const std::vector<unsigned char>& bytes) {
     std::vector<File> parsedFiles;std::vector<Route> parsedRoutes;
-    Wire input(bytes); require(input.number<uint32_t>()==0x54433548 && input.number<uint32_t>()==1,"The content configuration format is unsupported.");
+    Wire input(bytes); require(input.number<uint32_t>()==0x54433548,"The content configuration format is unsupported.");
+    auto version=input.number<uint32_t>(); require(version==1 || version==2,"The content configuration format is unsupported.");
     require(input.string()=="Microsoft.Halo5Forge_1.194.6192.2_x64__8wekyb3d8bbwe","The content configuration belongs to another Forge package.");
     auto cache=wide(input.string()); require(cache.size()>3 && cache[1]==L':' && cache[2]==L'\\' && cache.find(L':',2)==std::wstring::npos && cache.find(L"..") == std::wstring::npos,"The content cache root is invalid.");
     while(cache.back()==L'\\')cache.pop_back();
@@ -59,6 +63,7 @@ inline void parse(const std::vector<unsigned char>& bytes) {
         require(target.rfind("game/",0)==0,"A runtime file must belong to the generated game cache.");
         File file;file.original=root+L"\\"+relative(name);file.target=cache+L"\\"+relative(target);file.length=input.number<uint64_t>();
         auto digest=input.blob(32);require(digest.size()==32 && file.length>0 && file.length<32ull*1024*1024*1024,"A runtime file has an invalid digest or size.");memcpy(file.digest.data(),digest.data(),32);
+        if(version==2){auto flag=input.number<uint8_t>();require(flag<=1,"A runtime file has an invalid verification record.");file.trusted=flag==1;file.trustedVolume=input.number<uint32_t>();file.trustedIndex=input.number<uint64_t>();file.trustedWrite=input.number<int64_t>();file.trustedUsn=input.number<int64_t>();}
         auto key=file.original;for(auto& c:key)c=towlower(c);require(names.insert(key).second,"Several runtime files replace the same game file."); parsedFiles.push_back(std::move(file));
     }
     count=input.number<uint32_t>();require(count>0 && count<=64,"The available campaign route count is unsupported.");std::set<uint32_t> ids;
@@ -68,6 +73,20 @@ inline void parse(const std::vector<unsigned char>& bytes) {
     }
     require(input.end(),"The runtime configuration contains trailing data.");
     files=std::move(parsedFiles);routes=std::move(parsedRoutes);
+}
+inline volatile LONG trustedFiles = 0;
+// A file verified in full by an earlier session is accepted without re-hashing only when, on this locked
+// handle, its volume, file ID, size, last-write time and NTFS USN (advanced by every write) are unchanged.
+// Any difference, or a USN that cannot be read, falls back to the full SHA-256 check.
+inline bool unchanged(const File& file,const BY_HANDLE_FILE_INFORMATION& info) {
+    if(!file.trusted)return false;
+    auto index=(static_cast<uint64_t>(info.nFileIndexHigh)<<32)|info.nFileIndexLow;
+    auto write=static_cast<int64_t>((static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime)<<32)|info.ftLastWriteTime.dwLowDateTime);
+    if(info.dwVolumeSerialNumber!=file.trustedVolume || index!=file.trustedIndex || write!=file.trustedWrite)return false;
+    READ_FILE_USN_DATA request{2,2};alignas(8) unsigned char output[1024]{};DWORD returned=0;
+    if(!DeviceIoControl(file.locked,FSCTL_READ_FILE_USN_DATA,&request,sizeof(request),output,sizeof(output),&returned,nullptr) || returned<sizeof(USN_RECORD_V2))return false;
+    auto record=reinterpret_cast<const USN_RECORD_V2*>(output);
+    return record->MajorVersion==2 && record->Usn==file.trustedUsn;
 }
 inline void closeFiles(){for(auto& file:files)if(file.locked && file.locked!=INVALID_HANDLE_VALUE){CloseHandle(file.locked);file.locked=nullptr;}}
 inline void verify(File& file) {
@@ -79,6 +98,7 @@ inline void verify(File& file) {
     // permission grant. The worker rejects links before configuration; retain
     // this verified file and compare its volume/file identity on every open.
     file.identity=info;
+    if(unchanged(file,info)){InterlockedIncrement(&trustedFiles);return;}
     BCRYPT_ALG_HANDLE algorithm=nullptr;BCRYPT_HASH_HANDLE hash=nullptr;
     require(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)>=0,"The file verifier could not initialize SHA-256.");
     auto status=BCryptCreateHash(algorithm,&hash,nullptr,0,nullptr,0,0);

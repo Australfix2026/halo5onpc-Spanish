@@ -143,7 +143,7 @@ public static class PlayableCache
         if (manifest.Prepared is null || manifest.Maps is null || manifest.Files is null || manifest.Movie is null || manifest.Maps.Any(x => x is null) || manifest.Files.Any(x => x is null))
             throw Incomplete("The playback manifest has missing fields.");
         var p = manifest.Prepared;
-        if (manifest.Format != 1 || p.Format != 1 || p.Rules != PreparedCampaignStore.Rules || manifest.Language != "English(US)")
+        if (manifest.Format != 1 || p.Format != 1 || p.Rules != PreparedCampaignStore.Rules || !H5SoloLauncher.Core.Planning.CampaignLanguages.IsSupported(manifest.Language))
             throw new CacheException("PLAYABLE_CACHE_UNSUPPORTED", "This playable cache format or language needs a different launcher version.");
         if (p.PackageFullName != package) throw new CacheException("PLAYABLE_FORGE_MISMATCH", "This cache was built for " + p.PackageFullName + ". Install the matching Forge version or choose the dump to rebuild it.");
         var available=manifest.Maps.Where(x=>x.Available).Select(x=>x.Scenario).ToArray();
@@ -195,7 +195,7 @@ public static class PlayableCache
             throw new CacheException("CAMPAIGN_CATALOGUE_CHANGED", "Forge returned different campaign metadata. Restart Forge; if this persists, rebuild the cache from the dump.");
     }
 
-    public static PlayableRuntime Resolve(PlayableCacheSelection cache)
+    public static PlayableRuntime Resolve(PlayableCacheSelection cache, IReadOnlyDictionary<string, ContentTrust.Fingerprint>? trusted = null)
     {
         var m = cache.Manifest; var movie = m.Movie;
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
@@ -204,7 +204,7 @@ public static class PlayableCache
         writer.Write(movie.Bytes); writer.Write(32); writer.Write(Convert.FromHexString(movie.Sha256)); writer.Flush();
         var bytes = stream.ToArray(); var movieId = InputFiles.Hash(bytes);
         InputFiles.Write(cache.Root, InputFiles.PathFor("movie-config", movieId, ".bin"), bytes);
-        var content = CampaignContent.Encode(new(m.Prepared.PackageFullName, cache.Root, m.Files, m.Maps.Where(x => x.Available).ToArray()));
+        var content = CampaignContent.Encode(new(m.Prepared.PackageFullName, cache.Root, m.Files, m.Maps.Where(x => x.Available).ToArray()), trusted);
         var id = InputFiles.Hash(content); var relative = InputFiles.PathFor("runtime-config", id, ".bin"); InputFiles.Write(cache.Root, relative, content);
         return new(m.Prepared with { MovieConfigId = movieId }, SafePaths.Child(cache.Root, relative), id);
     }

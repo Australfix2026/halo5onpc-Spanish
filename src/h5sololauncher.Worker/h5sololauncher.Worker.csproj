@@ -6,9 +6,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>h5sololauncher.Worker</AssemblyName>
     <Version>0.12.0</Version>
+    <!-- Versión propia de la modificación es-MX; Compilar.ps1 agrega el sello de compilación local (+local.<sello>). -->
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.13.0-es.1</InformationalVersion>
     <ForgeReaderPath Condition="'$(ForgeReaderPath)' == ''">$(MSBuildThisFileDirectory)../../artifacts/forge-reader-build/Release/h5sololauncher.ForgeReader.dll</ForgeReaderPath>
     <HubBridgePath Condition="'$(HubBridgePath)' == ''">$(MSBuildThisFileDirectory)../../artifacts/forge-reader-build/Release/h5sololauncher.HubBridge.dll</HubBridgePath>
   </PropertyGroup>
+  <!-- Test builds only: Compilar.ps1 -Experimento MedirPso. -->
+  <PropertyGroup Condition="'$(H5Experiment)' == 'MedirPso'"><DefineConstants>$(DefineConstants);EXPERIMENT_MEDIR_PSO</DefineConstants></PropertyGroup>
   <ItemGroup><ProjectReference Include="../h5sololauncher.Core/h5sololauncher.Core.csproj" /></ItemGroup>
   <ItemGroup><Content Include="$(ForgeReaderPath)" Link="h5sololauncher.ForgeReader.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Content Include="$(HubBridgePath)" Link="h5sololauncher.HubBridge.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>

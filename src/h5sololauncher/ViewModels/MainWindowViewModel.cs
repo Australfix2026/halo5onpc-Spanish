@@ -44,6 +44,9 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     public string Version => result?.Installation?.Version.ToString() ?? string.Empty;
     public string InstallDirectory => result?.Installation?.InstallDirectory ?? string.Empty;
     public string CopyFeedback => copyFeedback;
+    // Raw state for the simplified window, which writes its own short texts.
+    public ForgeCheckStatus? ForgeStatus => result?.Status;
+    public string WindowTitle => "h5sololauncher " + LauncherVersion.Display;
 
     public string Status => isChecking ? "Checking for Forge…" : result?.Status switch
     {
@@ -68,9 +71,9 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         get
         {
             if (result is null) return string.Empty;
-            var appVersion = Assembly.GetExecutingAssembly().GetName().Version;
             var installation = result.Installation;
-            return $"h5sololauncher {appVersion}\n" +
+            // InformationalVersion identifies this build (0.12.0-es.1 plus the local build stamp); the assembly version is shared with upstream.
+            return $"h5sololauncher {LauncherVersion.Informational} (assembly {Assembly.GetExecutingAssembly().GetName().Version})\n" +
                 $"Checked: {checkedAt:O}\nWindows: {Environment.OSVersion.VersionString}\n" +
                 $"Result: {result.Status}\nPackage family: {WindowsForgePackageSource.PackageFamilyName}\n" +
                 (installation is null ? string.Empty :
@@ -82,11 +85,33 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>True until startup has restored the cache and checked the saved dump.</summary>
+    public bool IsInitializing { get; private set; }
+
     public async Task InitializeAsync()
     {
-        await CheckAsync();
-        await Campaign.RestoreAsync();
-        if (Cache is not null) await Cache.RestoreAsync();
+        IsInitializing = true; OnPropertyChanged(nameof(IsInitializing));
+        try
+        {
+            await CheckAsync();
+            // Playing needs only the cache, so show it first. Checking the dump reads every module header and can take
+            // tens of seconds on a hard drive the first time; the window used to look empty until it finished.
+            if (Cache is not null) await Cache.RestoreAsync();
+            // A prepared cache plays without the dump: leave its check for Options, the wizard or an unprepared cache.
+            if (Cache?.HasPreparedCache == true) { await Campaign.RestoreAsync(validate: false); return; }
+            await Campaign.RestoreAsync();
+            // With a recognized dump the cache also loads its build index and plan (used to prepare or repair).
+            if (Cache is not null && Campaign.IsRecognized) await Cache.RestoreAsync();
+        }
+        finally { IsInitializing = false; Refresh(); OnPropertyChanged(nameof(IsInitializing)); }
+    }
+
+    /// <summary>Runs the dump check that startup skipped, unless a game is being prepared or played.</summary>
+    public async Task CheckDeferredDumpAsync()
+    {
+        if (!Campaign.CheckDeferred || IsInitializing || IsStartingForge || Cache?.IsBusy == true) return;
+        await Campaign.EnsureCheckedAsync();
+        if (Cache is not null && Campaign.IsRecognized) await Cache.RestoreAsync();
     }
 
     public async Task CheckAsync()

@@ -46,6 +46,7 @@ public static class ModuleAssembly
             var scopes = sourcePlan.Bundle.Scenarios.ToDictionary(s => s, s => plan.RootModules.Where(f => Belongs(f, s)).ToHashSet(StringComparer.Ordinal));
             var extras = scopes.ToDictionary(x => x.Key, x => Extras(plan, x.Value, tags, resolutions));
             List<AssembledModule> outputs = [];
+            var donor = ModuleDonor.Find(cache.Root, plan, batches, shaders); var canaryChecked = false; var borrowed = 0;
 
             ModuleWritePayload? Asset(string file, ConvertedAsset asset)
             {
@@ -81,7 +82,32 @@ public static class ModuleAssembly
                     }
                     catch (Exception e) when (e is IOException or CacheException or JsonException) { }
                 }
+                // A neighbouring cache built this module from content-identical assets, shaders and the same layout.
+                // The shared shader module embeds cache-specific data, so it is always built here. The first borrowable
+                // module is built locally and must match the neighbour byte for byte before any module is borrowed.
+                var candidate = shared || donor is null ? null : donor.Candidate(original, Rules, scenarios, layout);
+                if (candidate is not null && canaryChecked)
+                {
+                    var placed = false;
+                    try
+                    {
+                        if (!File.Exists(destination)) { NeighbourCaches.LinkOrCopy(candidate.Path, destination); placed = true; }
+                        using var stream = File.OpenRead(destination);
+                        if (stream.Length == candidate.Module.Verified.Bytes && InputFiles.Digest(stream, cancellation) == candidate.Module.Verified.Sha256)
+                        {
+                            var copied = new AssembledModule(original, relative, key, candidate.Module.Verified, scenarios, shared);
+                            InputFiles.Write(cache.Root, checkpoint, JsonSerializer.SerializeToUtf8Bytes(copied)); reused++; borrowed++; return copied;
+                        }
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    if (placed) try { File.Delete(destination); } catch (IOException) { }
+                }
                 var written = ModuleWriter.Write(destination, layout, cancellation); var result = new AssembledModule(original, relative, key, written, scenarios, shared);
+                if (candidate is not null && !canaryChecked)
+                {
+                    canaryChecked = true;
+                    if (written.Sha256 != candidate.Module.Verified.Sha256 || written.Bytes != candidate.Module.Verified.Bytes) donor = null; // not identical: build everything here
+                }
                 InputFiles.Write(cache.Root, checkpoint, JsonSerializer.SerializeToUtf8Bytes(result)); return result;
             }
 
@@ -171,7 +197,7 @@ public static class ModuleAssembly
             var manifest = new AssembledCampaign(1, Rules, planId, request.Shaders.AssetsId, request.ShaderManifestId, input.PackageFullName, outputs.ToArray(), plan.Unresolved)
                 { SharedStrings = sharedStrings.Selections };
             cancellation.ThrowIfCancellationRequested(); var id = InputFiles.Save(cache.Root, "game-manifests", manifest);
-            CacheLog.Write(cache.Root, $"Assembled game modules {id}: {count} modules, {total} bytes, every payload and native integrity block verified. Audio and runtime preparation remain required.");
+            CacheLog.Write(cache.Root, $"Assembled game modules {id}: {count} modules, {total} bytes, every payload and native integrity block verified; {reused} reused ({borrowed} from a neighbouring cache). Audio and runtime preparation remain required.");
             return new("Assembled", id, count, reused, total, Message: "Game modules built and verified. Audio and runtime preparation are still required.");
         }
         catch (OperationCanceledException) { return new("Paused", Modules: count, Reused: reused, Bytes: total, Message: "Module assembly paused. Completed modules were kept."); }
