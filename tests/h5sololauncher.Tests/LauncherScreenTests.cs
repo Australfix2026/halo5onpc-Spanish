@@ -88,8 +88,8 @@ public sealed class LauncherScreenTests : IDisposable
         await screen.Main.CheckAsync();
         Assert.Equal("No se encontró Halo 5: Forge.", screen.Status);
         Assert.False(screen.CanPlay);
-        Assert.Equal("Halo 5 · Campaña", screen.Title);
-        Assert.StartsWith("Versión 0.13.0-es.1", screen.VersionText);
+        Assert.Equal("Halo 5: Guardians · Campaña", screen.Title);
+        Assert.StartsWith("Versión 0.14.0-es.1", screen.VersionText);
     }
 
     [Fact]

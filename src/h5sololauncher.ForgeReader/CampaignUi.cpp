@@ -32,6 +32,19 @@ static GameState gameState(){
         return {*reinterpret_cast<uint32_t*>(game+0x3603c),*reinterpret_cast<uint32_t*>(game+8),*reinterpret_cast<uint8_t*>(game+0x56748),*reinterpret_cast<uint8_t*>(game+1)};
     }__except(EXCEPTION_EXECUTE_HANDLER){return {0xfffffffc,0,0,0};}
 }
+// H5-014 v3: Forge's status lines (the "map:" line of its crash reports) live in a table of 0x600-byte rows at
+// +0x5A21D20, value at +0x400 (writer +0x94cc40, table base +0x94cc9b; verified in memory on 29/11). main_game_change
+// writes "loading <scenario>" there (+0xacf3e1) before loading the next scenario, and "loaded <scenario>" afterwards.
+constexpr uint64_t statusTable=0x5A21D20,statusValue=0x400,statusStride=0x600;constexpr unsigned statusRows=16;
+static void mapStatus(char* out,size_t size){
+    out[0]=0;
+    __try{
+        for(unsigned row=0;row<statusRows;++row){auto text=reinterpret_cast<const char*>(base+statusTable+row*statusStride+statusValue);
+            if(strncmp(text,"loading ",8)!=0 && strncmp(text,"loaded ",7)!=0 && strncmp(text,"load-failed ",12)!=0)continue;
+            if(!strstr(text,"levels"))continue; // other status lines can also start with "loading" (e.g. "loading %d/%d")
+            size_t n=0;for(;n+1<size && n<0x3ff && text[n];++n)out[n]=text[n];out[n]=0;return;}
+    }__except(EXCEPTION_EXECUTE_HANDLER){out[0]=0;}
+}
 static void appendLine(const char* text){
     HMODULE self=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&appendLine),&self))return;
@@ -57,24 +70,99 @@ static bool valid(menuAssets::Root& entry){
     if(root!=entry.root || checksum!=entry.proof.key.checksum){if(*reinterpret_cast<uint64_t*>(root)!=unicodeType || !version(entry.proof.gid,entry.proof.key.asset,entry.proof.key.checksum) || !version(entry.proof.gid,entry.proof.key.asset,checksum))return false;entry.root=root;entry.proof.key.checksum=checksum;InterlockedIncrement(&rebound);}
     return true;
 }
+// H5-014 v4 (29/11, measured live): on Abandon, the cache-marking pass and Forge's main_game_change(+0xacf270) run in the
+// same 16 ms; the new game options it receives say where Forge goes next (dword +0: 1 = campaign, 4 = front end). The
+// pending copy (+0x5E58EE8) is written only inside main_game_change, so the trap cannot rely on it. The hook on
+// main_game_change marks the return to the front end; if the marking pass already ran (same thread, <=1500 ms ago),
+// the hook gives back to Forge the 0x8000 marks this helper removed in that pass, before the main menu load evicts.
+constexpr uint64_t gameChangeRva=0xacf270,pendingOptionsRva=0x5E58EE8,shellStateRva=0x5f0f278;
+static volatile LONG menuRequested=0,restoredMarks=0;
+static std::vector<uint8_t> clearedLast; // entries whose 0x8000 mark the last pass removed (sized at load, no allocation in the trap)
+// H5-014 option B: the five campaign menu pictures come from the launcher's own menu module, which Forge no longer has
+// after a return to the main menu (requesting them again closed Forge, 29/11). They stay resident even after the
+// release, so the campaign menu can be published again on the reloaded main menu.
+static constexpr uint32_t campaignPictures[]={0xd9489f7b,0xf87213af,0x2574a4ba,0xacd901b4,0x37c51ddd};
+static std::vector<uint8_t> sticky;
+static volatile LONG stickyKept=0;
+static LONG keepSticky(){
+    LONG kept=0;
+    __try{for(size_t i=0;i<entries.size() && i<sticky.size();++i){if(!sticky[i] || !valid(entries[i]))continue;auto flags=reinterpret_cast<uint16_t*>(entries[i].record+80);if((*flags&0xa000)==0xa000){*flags&=0x7fff;++kept;}}}
+    __except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&fault,1);}
+    return kept;
+}
+static uint64_t lastPassTick=0;static DWORD lastPassThread=0;
+static uint32_t readValue(uint64_t rva){__try{return *reinterpret_cast<uint32_t*>(base+rva);}__except(EXCEPTION_EXECUTE_HANDLER){return 0xfffffffcu;}}
+static uint32_t optionsMode(uint64_t pointer){if(!pointer)return 0xfffffffeu;__try{return *reinterpret_cast<uint32_t*>(pointer);}__except(EXCEPTION_EXECUTE_HANDLER){return 0xfffffffcu;}}
+// Return addresses on the stack inside halo5forge's code, as RVAs (diagnostics only).
+static void stackTrail(uint64_t rsp,char* out,size_t size){
+    out[0]=0;size_t used=0;unsigned found=0;
+    __try{for(unsigned i=0;i<0xc0 && found<10;++i){auto value=reinterpret_cast<uint64_t*>(rsp)[i];if(value>base+0x1000 && value<base+0x3277000){
+        auto n=_snprintf_s(out+used,size-used,_TRUNCATE,"%s%llx",found?",":"",static_cast<unsigned long long>(value-base));if(n<0)break;used+=static_cast<size_t>(n);++found;}}}
+    __except(EXCEPTION_EXECUTE_HANDLER){}
+}
+static LONG restoreLastMarks(){
+    LONG restored=0;
+    __try{for(size_t i=0;i<entries.size() && i<clearedLast.size();++i){if(!clearedLast[i])continue;clearedLast[i]=0;if((i<sticky.size() && sticky[i]) || !valid(entries[i]))continue;*reinterpret_cast<uint16_t*>(entries[i].record+80)|=0x8000;++restored;}}
+    __except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&fault,1);}
+    return restored;
+}
+// H5-014 option B: operation 2 rebuilds the retained set after Forge reloads its main menu. The trap and the
+// main_game_change hook only try a shared lock; while the set is rebuilt they leave Forge alone (counted).
+static SRWLOCK retentionLock=SRWLOCK_INIT;
+static volatile LONG rearms=0,skipped=0;
+static void gameChangeLocked(CONTEXT* context);
+static void gameChange(CONTEXT* context){
+    if(!TryAcquireSRWLockShared(&retentionLock)){InterlockedIncrement(&skipped);return;}
+    gameChangeLocked(context); // does not throw: every native read is guarded
+    ReleaseSRWLockShared(&retentionLock);
+}
+static void gameChangeLocked(CONTEXT* context){
+    auto mode=optionsMode(context->Rcx);auto state=gameState();auto now=GetTickCount64();
+    auto front=uiRetention::returnsToFrontEnd(state,mode,retention.sawCampaign);
+    LONG restored=-1;bool released=false;
+    if((options&optionRelease) && armed && !retention.released && front){
+        InterlockedExchange(&menuRequested,1);
+        if(lastPassTick && now-lastPassTick<=1500 && GetCurrentThreadId()==lastPassThread){restored=restoreLastMarks();InterlockedExchange(&restoredMarks,restored);retention.released=true;released=true;InterlockedExchange(&releasedAtPass,hits);}
+    }
+    // Forge calls main_game_change every frame while a change waits (257 calls in 2.8 s on 29/11): log only what is new.
+    static uint32_t loggedMode=0xffffffffu;static LONG loggedHits=-1;
+    auto fresh=released || mode!=loggedMode || hits!=loggedHits;loggedMode=mode;loggedHits=hits;
+    if((options&optionDiagnose) && fresh){char trail[200];stackTrail(context->Rsp,trail,sizeof(trail));char line[400];
+        _snprintf_s(line,_TRUNCATE,"%llu change thread=%lu options=%u map=%08x mode=%u active=%u flag=%u front=%d since_pass=%lld restored=%ld%s stack=%s\r\n",now,GetCurrentThreadId(),mode,state.map,state.mode,state.active,state.flag,front?1:0,
+            lastPassTick?static_cast<long long>(now-lastPassTick):-1LL,static_cast<long>(restored),released?" RELEASED":"",trail);
+        appendLine(line);}
+}
 static LONG CALLBACK trap(EXCEPTION_POINTERS* exception){
-    if(exception->ExceptionRecord->ExceptionCode!=EXCEPTION_BREAKPOINT || reinterpret_cast<uint64_t>(exception->ExceptionRecord->ExceptionAddress)!=base+0x29eecbc)return EXCEPTION_CONTINUE_SEARCH;
-    if(armed){auto hit=static_cast<uint32_t>(InterlockedIncrement(&hits));uint32_t kept=0;
+    if(exception->ExceptionRecord->ExceptionCode!=EXCEPTION_BREAKPOINT)return EXCEPTION_CONTINUE_SEARCH;
+    auto at=reinterpret_cast<uint64_t>(exception->ExceptionRecord->ExceptionAddress);
+    if(base && at==base+gameChangeRva){
+        gameChange(exception->ContextRecord);
+        // Original two-byte push rbx; the rest of main_game_change runs unchanged.
+        auto context=exception->ContextRecord;context->Rsp-=8;*reinterpret_cast<uint64_t*>(context->Rsp)=context->Rbx;context->Rip=at+2;return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if(at!=base+0x29eecbc)return EXCEPTION_CONTINUE_SEARCH;
+    if(armed && !TryAcquireSRWLockShared(&retentionLock))InterlockedIncrement(&skipped); // the set is being rebuilt
+    else if(armed){auto hit=static_cast<uint32_t>(InterlockedIncrement(&hits));uint32_t kept=0;
         auto state=(options&(optionDiagnose|optionRelease))?gameState():GameState{};
-        auto leave=leaving?leaving():-1;auto wasReleased=retention.released;auto keep=retention.keep(state,(options&optionRelease)!=0,leave>0);
+        char status[600];if(options&(optionDiagnose|optionRelease))mapStatus(status,sizeof(status));else status[0]=0;
+        auto menuLoading=uiRetention::loadingMainMenu(status)||menuRequested!=0;
+        auto leave=leaving?leaving():-1;auto wasReleased=retention.released;auto keep=retention.keep(state,(options&optionRelease)!=0,leave>0,menuLoading);
         if(!wasReleased && retention.released)InterlockedExchange(&releasedAtPass,static_cast<LONG>(hit));
         // After the release the native cache owns these assets again; nothing here touches them.
         if(keep){
-            __try{for(auto& entry:entries){if(!valid(entry)){InterlockedIncrement(&rejected);continue;}auto flags=reinterpret_cast<uint16_t*>(entry.record+80);if((*flags&0xa000)==0xa000){*flags&=0x7fff;kept++;}}}
+            __try{for(size_t i=0;i<entries.size();++i){auto& entry=entries[i];if(i<clearedLast.size())clearedLast[i]=0;if(!valid(entry)){InterlockedIncrement(&rejected);continue;}auto flags=reinterpret_cast<uint16_t*>(entry.record+80);if((*flags&0xa000)==0xa000){*flags&=0x7fff;kept++;if(i<clearedLast.size())clearedLast[i]=1;}}}
             __except(EXCEPTION_EXECUTE_HANDLER){InterlockedExchange(&fault,1);}
         }
-        if((options&optionDiagnose) && (!(state==lastState) || retention.released!=wasReleased || leave!=lastLeave)){
+        else if(retention.released && (options&optionRelease)){auto picturesKept=keepSticky();kept=static_cast<uint32_t>(picturesKept);InterlockedExchange(&stickyKept,picturesKept);}
+        lastPassTick=GetTickCount64();lastPassThread=GetCurrentThreadId();
+        if(options&optionDiagnose){ // every pass: they are rare (mission loads and returns)
             lastLeave=leave;
-            lastState=state;char line[220];
-            _snprintf_s(line,_TRUNCATE,"%llu pass=%u thread=%lu map=%08x mode=%u active=%u flag=%u kept=%u rejected=%ld leave=%ld%s\r\n",GetTickCount64(),hit,GetCurrentThreadId(),
-                state.map,state.mode,state.active,state.flag,kept,static_cast<long>(rejected),static_cast<long>(leave),retention.released!=wasReleased?" RELEASED":"");
+            lastState=state;char line[600];char trail[200];stackTrail(exception->ContextRecord->Rsp,trail,sizeof(trail));
+            _snprintf_s(line,_TRUNCATE,"%llu pass=%u thread=%lu map=%08x mode=%u active=%u flag=%u kept=%u rejected=%ld leave=%ld menu=%d pending=%u shell=%u status=\"%.100s\"%s stack=%s\r\n",lastPassTick,hit,GetCurrentThreadId(),
+                state.map,state.mode,state.active,state.flag,kept,static_cast<long>(rejected),static_cast<long>(leave),menuLoading?1:0,readValue(pendingOptionsRva),readValue(shellStateRva),status,retention.released!=wasReleased?" RELEASED":"",trail);
             appendLine(line);
         }
+        ReleaseSRWLockShared(&retentionLock);
     }
     // Native cache marking has just completed. Preserve the original epilogue.
     exception->ContextRecord->Rbx=*reinterpret_cast<uint64_t*>(exception->ContextRecord->Rsp+0x58);exception->ContextRecord->Rip=base+0x29eecbc+5;return EXCEPTION_CONTINUE_EXECUTION;
@@ -87,6 +175,8 @@ static void load(const Request& request){
     auto count=wire.number<uint32_t>();require(count>0 && count<=4096,"The native menu retention set exceeds its supported size.");auto roots=menuAssets::find(base);std::set<uint32_t> seen;
     auto proof=[&](){return menuAssets::Proof{wire.number<uint32_t>(),{wire.number<uint64_t>(),wire.number<uint64_t>()}};};
     for(unsigned i=0;i<count;++i){auto identity=proof();require(seen.insert(identity.gid).second,"A native menu asset is listed twice.");auto entry=menuAssets::resolve(roots,identity);require(value<uint64_t>(entry.record+8)==0,"A native menu asset is being replaced. Restart Forge before preparing it.");entries.push_back(entry);}
+    clearedLast.assign(entries.size(),0);
+    sticky.assign(entries.size(),0);for(size_t i=0;i<entries.size();++i)for(auto gid:campaignPictures)if(entries[i].proof.gid==gid)sticky[i]=1;
     for(auto required:{0x43ecf1e4u,0xbb680c37u,0x407c17u,0x40c2c9u,0x5da21966u,0x357f0fecu,0x4435a884u,0xb719da90u})require(seen.count(required)!=0,"The prepared native menu closure is missing a required control.");
     count=wire.number<uint32_t>();require(count<=8192,"The native string version catalogue exceeds its supported size.");
     require(roots.count(0xd0942c43)!=0,"The campaign localization root is missing.");unicodeType=value<uint64_t>(roots.at(0xd0942c43).root);
@@ -94,7 +184,7 @@ static void load(const Request& request){
     require(wire.end(),"The native menu retention configuration contains trailing data.");
 }
 static void run(Request& request){
-    require(request.magic==0x52553548 && request.version==1 && request.operation<=1,"The native UI request is incompatible.");auto currentBase=identity(request.creation);
+    require(request.magic==0x52553548 && request.version==1 && request.operation<=2,"The native UI request is incompatible.");auto currentBase=identity(request.creation);
     require(strnlen_s(request.sha256,65)==64 && wcsnlen_s(request.configuration,2048)<2048,"The native UI configuration path or digest is invalid.");
     if(creation)require(creation==request.creation && digest==request.sha256,"Another native menu closure already owns this Forge session.");
     if(request.operation==1){require(!attempted,"Native UI preparation was already attempted. Restart Forge before retrying.");
@@ -103,11 +193,29 @@ static void run(Request& request){
         require(VirtualProtect(const_cast<char*>(point),1,PAGE_EXECUTE_READWRITE,&old)!=0,"Could not prepare the native UI cache callback.");
         InterlockedExchange(&armed,1);auto changed=_InterlockedCompareExchange8(point,static_cast<char>(0xcc),0x48)==0x48;auto flushed=FlushInstructionCache(GetCurrentProcess(),const_cast<char*>(point),1);auto restored=VirtualProtect(const_cast<char*>(point),1,old,&unused);
         require(changed && flushed && restored,"Native UI cache retention could not be installed. Restart Forge.");
+        // H5-014 v4: watch main_game_change only when the release option is on (its first byte is 0x40, push rbx).
+        if(options&optionRelease){auto change=reinterpret_cast<volatile char*>(base+gameChangeRva);DWORD before=0,after=0;
+            require(VirtualProtect(const_cast<char*>(change),1,PAGE_EXECUTE_READWRITE,&before)!=0,"Could not prepare the menu release on leaving a mission.");
+            auto set=_InterlockedCompareExchange8(change,static_cast<char>(0xcc),0x40)==0x40;auto flush=FlushInstructionCache(GetCurrentProcess(),const_cast<char*>(change),1);auto back=VirtualProtect(const_cast<char*>(change),1,before,&after);
+            require(set && flush && back,"The menu release on leaving a mission could not be installed. Restart Forge.");}
+    }
+    // H5-014 option B, operation 2: Forge went back to its main menu and reloaded it, so the retained records are stale.
+    // Resolve the same configured set again on the live menu and start over (retaining, nothing seen yet). If the set
+    // cannot be resolved, nothing stays half-armed: the trap retains nothing and the launcher closes Forge.
+    if(request.operation==2){require(attempted && armed,"Native menu retention is not active in this Forge session.");
+        require(!fault,"A native menu asset changed earlier in this Forge session. Close Forge and use Play again.");
+        AcquireSRWLockExclusive(&retentionLock);
+        try{entries.clear();versions.clear();clearedLast.clear();load(request);
+            retention=uiRetention::Retention{};lastPassTick=0;lastPassThread=0;
+            InterlockedExchange(&menuRequested,0);InterlockedExchange(&releasedAtPass,0);InterlockedExchange(&rejected,0);InterlockedExchange(&rebound,0);InterlockedIncrement(&rearms);}
+        catch(...){entries.clear();clearedLast.clear();ReleaseSRWLockExclusive(&retentionLock);throw;}
+        ReleaseSRWLockExclusive(&retentionLock);
     }
     // Phase 3: retention was released after leaving the mission (rejections after that are expected).
     request.phase=armed?(releasedAtPass?3:1):attempted?2:0;request.retained=static_cast<uint32_t>(entries.size());request.rebound=rebound;request.rejected=rejected;
     findLeaving();
-    if(options){char text[200];_snprintf_s(text,_TRUNCATE,"ui options=%u passes=%ld released_at=%ld map=%08x mode=%u leave=%ld",options,static_cast<long>(hits),static_cast<long>(releasedAtPass),lastState.map,lastState.mode,leaving?static_cast<long>(leaving()):-1L);strcpy_s(request.message,text);}
+    if(options){char text[240];_snprintf_s(text,_TRUNCATE,"ui options=%u passes=%ld released_at=%ld map=%08x mode=%u leave=%ld rearms=%ld skipped=%ld restored=%ld",options,static_cast<long>(hits),static_cast<long>(releasedAtPass),lastState.map,lastState.mode,leaving?static_cast<long>(leaving()):-1L,
+        static_cast<long>(rearms),static_cast<long>(skipped),static_cast<long>(restoredMarks));strcpy_s(request.message,text);}
     if(fault){request.status=ERROR_INVALID_STATE;strcpy_s(request.message,"A native menu asset changed during campaign loading. Copy the launch details.");}
 }
 }

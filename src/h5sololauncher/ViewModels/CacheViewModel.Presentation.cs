@@ -10,6 +10,8 @@ public sealed partial class CacheViewModel
     public string VoiceLanguage => SelectedLanguage;
     /// <summary>State of the last start: "Ready", "Exited", "Detached", "Paused", "Failed" or null.</summary>
     public string? StartState => playResult?.State;
+    /// <summary>Code of the last start's result (e.g. "MISSION_LEFT" when Forge was closed after leaving a mission), or null.</summary>
+    public string? StartCode => playResult?.Code;
     /// <summary>State of the last preparation: "Ready", "Paused", "Failed" or null.</summary>
     public string? PrepareState => preparation?.State;
 

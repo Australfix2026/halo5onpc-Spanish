@@ -9,11 +9,11 @@
 ## English summary
 
 Unofficial modified version of [Halo5OnPC by Daniel McCluskey](https://github.com/danielmccluskey/halo5onpc),
-based on upstream commit `957da43` (launcher 0.12.0). It adds Spanish (Mexico) voice support and several
+based on upstream commit `957da43` (launcher 0.12.0). Current version 0.14.0-es.1. It adds Spanish (Mexico) voice support, the Guardians ending movies and several
 stability and speed fixes (helper path length 0x800700CE, Forge installed on another drive, difficulty-change
 crash, faster Play with an already verified cache, optional in-Forge monitoring, menu start order).
 No game files, caches, dumps or binaries are included; you need your own extracted
-Halo 5: Guardians 1.1.31695.21 files. Publication is pending the original author's permission (see TODO above).
+Halo 5: Guardians 1.1.31695.21 files.
 Please report problems with this version here, not in the upstream repository.
 
 ## Qué es
@@ -76,9 +76,9 @@ Forge pide las voces en el primer idioma de Windows. Ese idioma debe coincidir c
 
 ### 5. Obtener el launcher
 
-Todavía no hay descargas publicadas: están pendientes del permiso de Daniel McCluskey. Por ahora hay que
-compilarlo desde el código (ver [Compilar](#compilar)).
-<!-- TODO: cuando haya permiso, enlazar aquí la página de Releases. -->
+Descarga el ZIP más reciente desde la página [Releases](https://github.com/Australfix2026/halo5onpc-Spanish/releases)
+de este repositorio y descomprímelo completo en una carpeta propia. También se puede compilar desde el código
+(ver [Compilar](#compilar)).
 
 Mantén junta toda la carpeta publicada, no solo el `.exe`: el launcher necesita el worker, las DLL nativas y el
 runtime de .NET que están a su lado.
@@ -88,17 +88,24 @@ runtime de .NET que están a su lado.
 - **Archivos del juego:** descomprimidos en una carpeta. El launcher no lee archivos ZIP.
 - **Caché:** una carpeta vacía, idealmente en un SSD y separada de los archivos originales del juego.
 
-### 7. Prepare & play
+### 7. Preparar la caché
 
-1. Abre `h5sololauncher.exe`.
-2. Elige la carpeta de los archivos del juego, la carpeta de la caché y el idioma de voces.
-3. Pulsa **Prepare & play**.
+1. Cierra Forge y abre `h5sololauncher.exe`.
+2. Pulsa **Preparar una caché nueva…**. Se abre un asistente de 4 pasos:
+   1. La carpeta de los archivos del juego (la que tiene `deploy`, `sound` y `bink`). Debe decir «Volcado válido».
+   2. La carpeta de la caché: una carpeta vacía. El launcher crea dentro `h5sololauncher-cache`.
+   3. El idioma de las voces.
+   4. **Preparar**.
+3. Si ya tenías otra caché del mismo volcado, pon la nueva **junto a ella** (en la misma carpeta padre): así reutiliza
+   lo ya preparado y termina mucho antes.
 
-- La primera vez tarda bastante.
-- Las etapas "Checking the prepared cache" y "Checking generated game files inside Forge" pueden tardar varios
-  minutos. No están pegadas.
-- Al final, Forge se muestra con el mensaje "Solo is ready in Forge".
-- **Pause** conserva las etapas ya terminadas. La próxima vez continúa desde ahí.
+- La primera vez tarda entre 1 y 3 horas. Puede abrir Forge solo durante el proceso: no lo toques.
+- **Pausar** conserva las etapas terminadas. Para seguir, pulsa **Preparar y jugar** (o Opciones → Herramientas →
+  **Solo preparar la caché**). Siempre recorre los pasos desde el primero, pero los ya hechos pasan rápido.
+- Si se detiene con «Forge is waiting at sign-in or its title screen», completa el inicio de sesión de Xbox en Forge,
+  ciérralo y vuelve a pulsar **Preparar y jugar**.
+- El primer **Jugar** con una caché nueva verifica todos sus archivos (unos 65 GB): en un disco duro tarda 10 a 15
+  minutos. Las siguientes veces ese paso tarda alrededor de un segundo.
 - Antes de cada Play se copian tus partidas de Forge en `%LOCALAPPDATA%\h5sololauncher\backups\<fecha-hora>`
   (con manifiesto SHA-256; se guardan las 5 últimas). Se desactiva con la casilla "Back up campaign saves before Play".
   Si la copia falla, Play sigue igual y el aviso queda bajo la casilla.
@@ -111,7 +118,10 @@ runtime de .NET que están a su lado.
 
 - Al empezar hay un tirón de unos 25-30 s mientras se publican los shaders. Es normal.
 - No minimices Forge ni lo mandes a segundo plano con Alt+Tab mientras juegas.
-- Las siguientes veces basta con elegir la misma caché y pulsar **Play**.
+- **Agacharse con Alt:** Forge nunca recibe la tecla Alt. Con el arreglo de teclas (activado por defecto), Alt izquierdo
+  funciona como Ctrl izquierdo: en Forge, asigna **Agacharse** a **Ctrl izquierdo** y juega con Alt.
+- Al salir de una misión, Forge se cierra y el launcher muestra «Misión terminada. Presiona Jugar para elegir otra».
+- Las siguientes veces basta con elegir la misma caché y pulsar **Jugar**.
 
 ## Errores comunes
 
@@ -124,6 +134,8 @@ runtime de .NET que están a su lado.
   desactiva la casilla "Check campaign status inside Forge every 5 minutes while playing".
 - **Antes de reintentar tras un error,** cierra Forge, la app Halo y el launcher. Si `halo5forge.exe` sigue en el
   Administrador de tareas, finalízalo. No juegues en un Forge que quedó abierto tras un arranque fallido.
+- **Forge se queda en el inicio de sesión al preparar.** Completa el inicio de sesión de Xbox en Forge, ciérralo y
+  vuelve a pulsar **Preparar y jugar**: continúa donde quedó.
 - **No uses "Volver al último punto de control".** No funciona (también falla en el original).
 - **Otros errores:** pulsa **Copy details** en el launcher y abre un issue en **este** repositorio, no en el
   original.

@@ -30,6 +30,8 @@ public sealed class PreparationFlowTests
         await worker.StartedWatch.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(model.IsWatching);Assert.False(model.IsWorking);Assert.Equal("Stop monitoring",model.PauseLabel);
         Assert.Equal(123,worker.WatchRequest!.ProcessId);Assert.Equal(456,worker.WatchRequest.ProcessCreated);
+        // H5-014: the watcher gets the same Play options (it repairs the menu after a mission only with that option on).
+        Assert.Equal(model.PlayOptions(),worker.WatchRequest.Campaign.Options);
         worker.Watched.SetResult(new("Exited","Game","Forge closed"));await job;
         Assert.Equal(new[]{"prepare","play","watch"},worker.Calls);
         Assert.Equal("Play",model.PrimaryLabel);Assert.True(model.CanPrimary);Assert.False(model.IsBusy);

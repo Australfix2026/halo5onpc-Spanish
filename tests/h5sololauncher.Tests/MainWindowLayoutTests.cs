@@ -32,21 +32,11 @@ public sealed class MainWindowLayoutTests
                 var window = new MainWindow(screen);
                 var snapshots = Environment.GetEnvironmentVariable("H5_UI_SNAPSHOT_DIR"); // Optional: images of each view for review.
                 var views = new (string Name, Action Show)[] { ("main", screen.ShowMain), ("options", screen.ShowOptions), ("wizard", screen.ShowWizard), ("main2", screen.ShowMain) };
-                foreach (var (name, show) in views)
-                {
-                    show();
-                    window.Measure(new Size(540, 2000)); window.Arrange(new Rect(0, 0, 540, 2000)); window.UpdateLayout();
-                    if (!string.IsNullOrEmpty(snapshots) && window.Content is FrameworkElement content)
-                    {
-                        content.Measure(new Size(540, 2000)); content.Arrange(new Rect(0, 0, 540, content.DesiredSize.Height)); content.UpdateLayout();
-                        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(540, (int)Math.Ceiling(content.DesiredSize.Height) + 8, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                        var white = new System.Windows.Media.DrawingVisual();
-                        using (var dc = white.RenderOpen()) dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, 540, bitmap.PixelHeight));
-                        bitmap.Render(white); bitmap.Render(content);
-                        var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                        Directory.CreateDirectory(snapshots); using var file = File.Create(Path.Combine(snapshots, name + ".png")); png.Save(file);
-                    }
-                }
+                foreach (var (name, show) in views) { show(); Snapshot(window, snapshots, name); }
+                // The launcher's own message window (unexpected errors) builds with the same theme.
+                var message = new MessageWindow(UiText.T("ErrUnexpectedTitle"), UiText.T("ErrUnexpected"), "System.Exception: example\n   at Somewhere()");
+                Snapshot(message, snapshots, "message", 520);
+                message.Close();
                 PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
                 window.Close();
             }
@@ -55,6 +45,18 @@ public sealed class MainWindowLayoutTests
         thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
         Assert.Null(failure);
         Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
+
+    // Lays the window out and, when H5_UI_SNAPSHOT_DIR is set, saves its content as a PNG for review.
+    private static void Snapshot(Window window, string? folder, string name, int width = 600)
+    {
+        window.Measure(new Size(width, 2000)); window.Arrange(new Rect(0, 0, width, 2000)); window.UpdateLayout();
+        if (string.IsNullOrEmpty(folder) || window.Content is not FrameworkElement content) return;
+        content.Measure(new Size(width, 2000)); content.Arrange(new Rect(0, 0, width, content.DesiredSize.Height)); content.UpdateLayout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, (int)Math.Ceiling(content.DesiredSize.Height) + 8, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        Directory.CreateDirectory(folder); using var file = File.Create(Path.Combine(folder, name + ".png")); png.Save(file);
     }
 
     private sealed class Collector(List<string> errors) : TraceListener

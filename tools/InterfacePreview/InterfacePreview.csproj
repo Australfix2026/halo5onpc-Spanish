@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="h5sololauncher"><HintPath>../../src/h5sololauncher/bin/Release/net10.0-windows10.0.19041.0/win-x64/h5sololauncher.dll</HintPath></Reference>
+    <Reference Include="h5sololauncher.Core"><HintPath>../../src/h5sololauncher.Core/bin/Release/net10.0/h5sololauncher.Core.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

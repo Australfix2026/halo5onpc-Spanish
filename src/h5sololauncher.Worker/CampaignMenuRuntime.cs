@@ -16,7 +16,28 @@ public static class CampaignMenuRuntime
         if(U(result,12)!=0){var end=Array.IndexOf(result,(byte)0,40,512);throw new CacheException("CAMPAIGN_MENU_FAILED",Encoding.UTF8.GetString(result,40,(end<0?552:end)-40));}
         return U(result,24)==5 && U(result,32)==1;
     }
-    public static void Activate(string forgeRoot,string package,string configuration,string digest,IProgress<IndexProgress> progress,CancellationToken cancellation,bool openSolo=false)
+    /// <summary>H5-014 option B: what the live main menu still carries from the campaign changes (diagnostics, read-only).</summary>
+    public static string Describe(string forgeRoot,string package,string configuration,string digest,CancellationToken cancellation)
+    {
+        var target=PackageTarget.Forge(forgeRoot,package);var running=target.Find()??throw new CacheException("FORGE_NOT_RUNNING","Forge closed.");
+        using var session=PackageProcessSession.Attach(target,"h5sololauncher.CampaignRegistry.dll","H5Menu",cancellation);
+        var path=Encoding.Unicode.GetBytes(configuration+'\0');if(path.Length>4096 || digest.Length!=64 || digest.Any(c=>!Uri.IsHexDigit(c)))throw new CacheException("CAMPAIGN_MENU_PATH","The campaign menu path or digest is invalid.");
+        var bytes=new byte[4720];W(bytes,0,0x554d3548);W(bytes,4,1);W(bytes,8,5);BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(16),running.Created);
+        path.CopyTo(bytes,552);Encoding.ASCII.GetBytes(digest).CopyTo(bytes,4648);var result=session.Call(bytes,cancellation);
+        var end=Array.IndexOf(result,(byte)0,40,512);var message=Encoding.UTF8.GetString(result,40,(end<0?552:end)-40);
+        if(U(result,12)!=0)throw new CacheException("CAMPAIGN_MENU_FAILED",message);
+        return message;
+    }
+    /// <summary>
+    /// H5-014 option B: after a mission Forge reloads its main menu without the campaign changes. Prepare them again on
+    /// the live menu, publish them and open Solo, exactly as Play does.
+    /// </summary>
+    public static void Repair(string forgeRoot,string package,string configuration,string digest,IProgress<IndexProgress> progress,CancellationToken cancellation)=>
+        Activate(forgeRoot,package,configuration,digest,progress,cancellation,openSolo:false,repair:true);
+    /// <summary>Opens Solo on a published campaign menu (a convenience: callers treat a failure as "open it yourself").</summary>
+    public static void OpenSolo(string forgeRoot,string package,string configuration,string digest,IProgress<IndexProgress> progress,CancellationToken cancellation)=>
+        Activate(forgeRoot,package,configuration,digest,progress,cancellation,openSolo:true);
+    public static void Activate(string forgeRoot,string package,string configuration,string digest,IProgress<IndexProgress> progress,CancellationToken cancellation,bool openSolo=false,bool repair=false)
     {
         var target=PackageTarget.Forge(forgeRoot,package);var running=target.Find()??throw new CacheException("FORGE_NOT_RUNNING","Forge closed before campaign menu setup.");
         using var session=PackageProcessSession.Attach(target,"h5sololauncher.CampaignRegistry.dll","H5Menu",cancellation);
@@ -28,7 +49,9 @@ public static class CampaignMenuRuntime
             path.CopyTo(bytes,552);Encoding.ASCII.GetBytes(digest).CopyTo(bytes,4648);var result=session.Call(bytes,cancellation);
             if(U(result,12)!=0){var end=Array.IndexOf(result,(byte)0,40,512);throw new CacheException("CAMPAIGN_MENU_FAILED",Encoding.UTF8.GetString(result,40,(end<0?552:end)-40));}return result;
         }
-        var observed=Call(0);if(U(observed,24)==0)observed=Call(1);
+        var observed=Call(0);
+        if(repair)observed=Call(4);
+        else if(U(observed,24)==0)observed=Call(1);
         var began=DateTime.UtcNow;
         while(U(observed,24)!=5)
         {
@@ -37,7 +60,7 @@ public static class CampaignMenuRuntime
             if(cancellation.WaitHandle.WaitOne(200))cancellation.ThrowIfCancellationRequested();observed=Call(phase>=2?2u:0u);
         }
         if(openSolo){began=DateTime.UtcNow;do{
-            if(DateTime.UtcNow-began>TimeSpan.FromSeconds(60))throw new CacheException("CAMPAIGN_SOLO_TIMEOUT","Forge did not finish opening Solo. Restart Forge.");
+            if(DateTime.UtcNow-began>TimeSpan.FromSeconds(75))throw new CacheException("CAMPAIGN_SOLO_TIMEOUT","Forge did not finish opening Solo. Open Solo yourself."); // the helper gives up first (60 s) and restores the menu
             observed=Call(3);if(U(observed,32)==1)break;
             progress.Report(new("Opening Solo automatically",0,0));if(cancellation.WaitHandle.WaitOne(200))cancellation.ThrowIfCancellationRequested();
         }while(true);}

@@ -1,5 +1,27 @@
 # Notas de la versión
 
+## Beta 4: 0.14.0-es.1
+
+Versión del launcher: **0.14.0-es.1**. Para la corrección de zonas sin luz hay que **preparar una caché nueva**. Ponla junto a la anterior para que reutilice lo ya preparado.
+
+### Novedades
+- **Cinemáticas de Guardianes y créditos (H5-026):** la campaña usa cinco videos Bink que Forge no trae o trae distintos: la apertura (`cin_010`), la escena de las Pruebas (`cin_180`), el final (`cin_190`), el final Legendario (`cin_195`) y los créditos de la campaña. El launcher solo servía la apertura. Ahora sirve los cinco desde la caché, con verificación SHA-256 dentro de Forge. Los finales se verifican después de preparar la apertura, así que el inicio no se alarga.
+- **Zonas sin luz (H5-019):** 30 mapas de luz del volcado (`structure_lightmap` de la capa x1) tienen todos sus datos vacíos, también en la versión de Xbox. Sus 240 texturas se escribían sin píxeles y Forge las mostraba en negro, por ejemplo en las rocas de Génesis y en zonas nevadas de Guardianes. Ahora la preparación anula esas referencias.
+- **Teclas:** un toque corto de Shift (correr) o Bloq Mayús (propulsor) llega a Forge sostenido al menos 250 ms, para que no se pierda en una pausa de dibujo. El arreglo de teclas sigue activo aunque el inicio falle después de abrir Forge; antes, en ese caso, Alt dejaba de funcionar. Bloq Mayús queda en keys.log.
+- **Salir de una misión (H5-014):** Forge se cierra y el launcher pide pulsar Jugar para elegir otra misión.
+- **Diseño nuevo del launcher**, con ventana que se ajusta al tamaño y al DPI de la pantalla.
+
+### Problemas conocidos
+- **Manchas tipo vitrificado en Meridian:** suelos y paredes con manchas negras, blancas y azules. Siguen con la caché nueva; la causa no está confirmada.
+- **Puertas negras en Equipo Azul:** sin causa encontrada. Sus texturas y su material vienen completos.
+- **No uses «Volver al último punto de control».** No funciona (también falla en el original).
+- El primer Jugar con una caché nueva verifica unos 65 GB; en un disco duro tarda 10 a 15 minutos.
+
+### Pruebas
+- Nativas: 8 de 8.
+- C#: suite completa (396), sin pruebas omitidas.
+- En juego (30/11/2026): caché nueva preparada y jugada; el helper de videos aceptó los cinco videos. Las manchas de Meridian siguen.
+
 ## Beta 3: 0.13.0-es.1
 
 Versión del launcher: **0.13.0-es.1**. La caché ya preparada sigue sirviendo: no hay que prepararla de nuevo.

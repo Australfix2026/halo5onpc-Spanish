@@ -31,17 +31,19 @@ inline Root resolve(const std::map<uint32_t,Root>& roots,const Proof& proof) {
     if(found==roots.end() || found->second.proof.key.asset!=proof.key.asset || found->second.proof.key.checksum!=proof.key.checksum){std::ostringstream message;message<<"A required menu asset is missing or has a different version: "<<std::hex<<proof.gid;throw std::runtime_error(message.str());}
     return found->second;
 }
-inline void load(uint64_t base) {
-    menuGuards(base);require(content::phase==4 && !content::menuAlias.empty(),"Verify and activate campaign artwork before loading the campaign menu.");
+// True when every campaign picture is live with its expected version and the native root table points at it.
+inline bool picturesLive(uint64_t base) {
+    auto roots=find(base);auto table=value<void**>(base+0x6c0b500);if(!table)return false;
+    for(const auto& picture:pictures){auto found=roots.find(picture.proof.gid);
+        if(found==roots.end() || found->second.proof.key.asset!=picture.proof.key.asset || found->second.proof.key.checksum!=picture.proof.key.checksum)return false;
+        auto index=found->second.handle>>15;if(index>=0x15400 || value<uint64_t>(reinterpret_cast<uint64_t>(table+index))!=found->second.root)return false;}
+    return true;
+}
+// Loads the five campaign pictures through Forge's own resource manager. After a return to the main menu (H5-014
+// option B) a picture's slot in the native root table can still hold the root of its previous, evicted copy; the
+// slot belongs to the handle Forge just gave back for this picture, so replaceStale points it at the live root.
+inline void loadPictures(uint64_t base,bool replaceStale) {
     auto manager=value<uint64_t>(base+0x58fb848);auto backend=value<uint64_t>(manager+0x30);require(value<uint64_t>(backend)==base+0x33f46f0,"Forge's native resource backend differs.");
-    unsigned char looming=0;const char* alias="h5solo-menu.module";
-    reinterpret_cast<void*(*)(Shared*,uint64_t*,const char*,unsigned char*)>(base+0x2a00d40)(&moduleRequest,&manager,alias,&looming);
-    require(moduleRequest.object && moduleRequest.control && value<uint64_t>(moduleRequest.object)==base+0x39cbf00,"Forge did not create its menu module request.");
-    auto actual=bytes(moduleRequest.object+0x48,strlen(alias)+1);require(!memcmp(actual.data(),alias,actual.size()),"The menu module request names another file.");
-    reinterpret_cast<void(*)(uint64_t,Shared*)>(base+0xa5c940)(backend,&moduleRequest);
-    // The native backend asynchronously registers the module. Bound the wait;
-    // requests and shared owners stay alive until Forge exits.
-    Sleep(1000);
     for(unsigned i=0;i<pictures.size();++i){auto& picture=pictures[i];ResourceKey key{picture.proof.key,0,0};
         reinterpret_cast<void(*)(uint64_t,Key*)>(base+0x2a0d3a0)(manager,&key.key);
         reinterpret_cast<void*(*)(uint64_t,Shared*,ResourceKey*)>(base+0x2a078f0)(manager,&requests[i],&key);
@@ -54,7 +56,21 @@ inline void load(uint64_t base) {
         auto record=reinterpret_cast<uint64_t(*)(uint32_t*)>(base+0x29edcd0)(&handle);auto root=value<uint64_t>(record+0x28);
         require(root && value<uint32_t>(root+8)==gid && value<uint32_t>(root+12)==handle && value<uint64_t>(record+16)==key.key.asset && value<uint64_t>(record+24)==key.key.checksum,"Forge returned a different campaign picture.");
         auto table=value<void**>(base+0x6c0b500);auto index=handle>>15;require(table && index<0x15400,"The native picture root table is unavailable.");
-        auto old=InterlockedCompareExchangePointer(table+index,reinterpret_cast<void*>(root),nullptr);require(!old || old==reinterpret_cast<void*>(root),"A campaign picture root is already owned by another asset.");
+        auto old=InterlockedCompareExchangePointer(table+index,reinterpret_cast<void*>(root),nullptr);
+        if(old && old!=reinterpret_cast<void*>(root)){require(replaceStale,"A campaign picture root is already owned by another asset.");InterlockedExchangePointer(table+index,reinterpret_cast<void*>(root));}
     }
+}
+inline void load(uint64_t base) {
+    menuGuards(base);require(content::phase==4 && !content::menuAlias.empty(),"Verify and activate campaign artwork before loading the campaign menu.");
+    auto manager=value<uint64_t>(base+0x58fb848);auto backend=value<uint64_t>(manager+0x30);require(value<uint64_t>(backend)==base+0x33f46f0,"Forge's native resource backend differs.");
+    unsigned char looming=0;const char* alias="h5solo-menu.module";
+    reinterpret_cast<void*(*)(Shared*,uint64_t*,const char*,unsigned char*)>(base+0x2a00d40)(&moduleRequest,&manager,alias,&looming);
+    require(moduleRequest.object && moduleRequest.control && value<uint64_t>(moduleRequest.object)==base+0x39cbf00,"Forge did not create its menu module request.");
+    auto actual=bytes(moduleRequest.object+0x48,strlen(alias)+1);require(!memcmp(actual.data(),alias,actual.size()),"The menu module request names another file.");
+    reinterpret_cast<void(*)(uint64_t,Shared*)>(base+0xa5c940)(backend,&moduleRequest);
+    // The native backend asynchronously registers the module. Bound the wait;
+    // requests and shared owners stay alive until Forge exits.
+    Sleep(1000);
+    loadPictures(base,false);
 }
 }

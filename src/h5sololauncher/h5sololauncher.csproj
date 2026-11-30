@@ -3,13 +3,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>h5sololauncher</AssemblyName>
     <RootNamespace>H5SoloLauncher</RootNamespace>
     <Version>0.12.0</Version>
     <!-- Versión propia de la modificación es-MX; Compilar.ps1 agrega el sello de compilación local (+local.<sello>). -->
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.13.0-es.1</InformationalVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.14.0-es.1</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="QuickStart.txt" Link="README.txt" CopyToPublishDirectory="PreserveNewest" />

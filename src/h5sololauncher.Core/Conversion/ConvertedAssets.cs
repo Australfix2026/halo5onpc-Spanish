@@ -36,6 +36,11 @@ public static class ConvertedAssets
             // Modules whose tags reference resources missing from both the dump and Forge get those references
             // cleared (MissingReferences, experimental). Only those modules change key; all others are reused.
             var missing = plan.Unresolved.Select(x => x.Identity).ToHashSet();
+            // H5-019 (30/11/2026): 30 structure lightmaps have no stored data in any layer of the dump. Their textures
+            // are written without pixels and the rocks they light render black. Their references to those empty
+            // textures are cleared too, so Forge falls back to its default instead of an empty lightmap.
+            var emptyLighting = EmptyLightmapTextures(source.Root, plan, cancellation); missing.UnionWith(emptyLighting);
+            CacheLog.Write(cache.Root, $"Empty lightmap textures treated as missing: {emptyLighting.Count}");
             // The verified effective plan includes dependencies even when the planner reused a complete neighbouring plan.
             bool Affected(IEnumerable<EffectiveTag> group) =>
                 missing.Count > 0 && group.Any(tag => tag.Metadata.Dependencies.Any(dependency => missing.Contains(dependency.Identity)));
@@ -181,6 +186,47 @@ public static class ConvertedAssets
     }
 
     internal sealed record NeighbourPlan(string Root, string PlanId);
+
+    /// <summary>
+    /// Texture references (as requested by the lightmap) of every selected structure lightmap ('stlm') whose own
+    /// resources and whose referenced textures store no data in the dump.
+    /// </summary>
+    internal static HashSet<AssetReference> EmptyLightmapTextures(string sourceRoot, EffectivePlan plan, CancellationToken cancellation)
+    {
+        var metadata = new Dictionary<string, FileMetadata>(StringComparer.Ordinal);
+        FileMetadata Module(string file)
+        {
+            if (!metadata.TryGetValue(file, out var value)) metadata[file] = value = FileMetadata.Read(SafePaths.Child(sourceRoot, file), "Module", cancellation);
+            return value;
+        }
+        bool EmptyEntry(FileMetadata module, int index)
+        {
+            var entry = module.Entry(index);
+            if (entry.StoredSize != 0 || entry.LogicalSize != 0) return false;
+            for (var i = 0; i < entry.ResourceCount; i++) if (!EmptyEntry(module, module.Resource(entry.ResourceIndex + i))) return false;
+            return true;
+        }
+        bool EmptyTag(string file, int item)
+        {
+            var module = Module(file); var entry = module.Entry(item);
+            return entry.ResourceCount > 0 && Enumerable.Range(entry.ResourceIndex, entry.ResourceCount).All(i => EmptyEntry(module, module.Resource(i)));
+        }
+        var selected = plan.Tags.GroupBy(x => x.Identity).ToDictionary(x => x.Key, x => x.First());
+        var redirected = plan.SourceDependencies.GroupBy(x => x.Requested).ToDictionary(x => x.Key, x => x.First());
+        HashSet<AssetReference> result = [];
+        foreach (var lightmap in plan.Tags.Where(x => x.Identity.Group == "stlm" && x.Resources.Length > 0))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!EmptyTag(lightmap.File, lightmap.Item)) continue;
+            foreach (var dependency in lightmap.Metadata.Dependencies.Where(x => x.Identity.Group == "bitm"))
+            {
+                (string File, int Item)? target = selected.TryGetValue(dependency.Identity, out var tag) ? (tag.File, tag.Item) :
+                    redirected.TryGetValue(dependency.Identity, out var source) ? (source.File, source.Item) : null;
+                if (target is { } found && EmptyTag(found.File, found.Item)) result.Add(dependency.Identity);
+            }
+        }
+        return result;
+    }
 
     /// <summary>Neighbouring caches whose effective plan equals this one except for the voice language and its source plan ID.</summary>
     internal static List<NeighbourPlan> NeighbourPlans(string root, EffectivePlan plan)

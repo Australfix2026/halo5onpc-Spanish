@@ -20,12 +20,28 @@ static void arm(){auto& state=CompletionState;completionGuards(base());auto menu
     for(unsigned i=0;i<5;++i)if(!swapByte(base()+points[i],original[i],0xcc)){for(unsigned j=i;j>0;--j)swapByte(base()+points[j-1],0xcc,original[j-1]);state.armed=0;state.error=25;throw std::runtime_error("Mission completion setup did not finish. Restart Forge.");}
     *reinterpret_cast<uint64_t*>(lua.root+20)=reinterpret_cast<uint64_t>(replacementLua.data());*reinterpret_cast<uint32_t*>(lua.root+44)=static_cast<uint32_t>(replacementLua.size());MemoryBarrier();record("armed|mission completion ready");
 }
-static void run(Request& request){require(request.magic==0x52503548 && request.version==1 && request.operation<=2,"The mission completion request is incompatible.");auto image=identity(request.creation);auto& state=CompletionState;
+// H5-014 option B, operation 3: Forge reloaded its main menu after a mission. Point the reloaded mission-report hosts at
+// the launcher's report again (the hooks themselves stay installed) and forget the previous mission. Hosts Forge kept
+// in place are left as they are.
+static volatile LONG rearms=0;
+static void rearm(){auto& state=CompletionState;require(state.armed && !state.error,"Mission completion is not active in this Forge session.");
+    // The repair may already have opened Solo (theater_lobby, 29/11): either front-end screen is fine, a mission is not.
+    auto menu=inspectMenu(base());require(menu.screen && (menu.name==nameId("main_menu") || menu.name==nameId("theater_lobby")),"Repairing mission completion requires Forge's main menu or Solo.");
+    auto roots=menuAssets::find(base());auto wpf=menuAssets::resolve(roots,reportHosts[0].proof);auto lua=menuAssets::resolve(roots,reportHosts[1].proof);
+    auto xml=value<uint64_t>(wpf.root+160);auto xmlLength=value<uint32_t>(wpf.root+184);
+    if(xml!=reinterpret_cast<uint64_t>(state.xml)){require(xmlLength==reportHosts[0].before.size() && bytes(xml,xmlLength)==reportHosts[0].before,"The native mission report changed after the main menu reloaded.");state.originalXml=xml;state.originalLength=xmlLength;}
+    auto script=value<uint64_t>(lua.root+20);auto scriptLength=value<uint32_t>(lua.root+44);
+    if(script!=reinterpret_cast<uint64_t>(replacementLua.data())){require(scriptLength==reportHosts[1].before.size() && bytes(script,scriptLength)==reportHosts[1].before,"The native mission report script changed after the main menu reloaded.");
+        *reinterpret_cast<uint64_t*>(lua.root+20)=reinterpret_cast<uint64_t>(replacementLua.data());*reinterpret_cast<uint32_t*>(lua.root+44)=static_cast<uint32_t>(replacementLua.size());}
+    state.wpfRoot=wpf.root;returningToMenu=false;resetMissionState();MemoryBarrier();InterlockedIncrement(&rearms);record("rearm|mission completion ready again after the main menu");
+}
+static void run(Request& request){require(request.magic==0x52503548 && request.version==1 && request.operation<=3,"The mission completion request is incompatible.");auto image=identity(request.creation);auto& state=CompletionState;
     require(strnlen_s(request.sha256,65)==64 && wcsnlen_s(request.configuration,2048)<2048,"The mission completion path or digest is invalid.");if(state.creation)require(state.creation==request.creation && digest==request.sha256,"Another mission completion configuration owns this Forge session.");
     if(request.operation==1){require(!attempted,"Mission completion setup was already attempted. Restart Forge.");attempted=true;state.base=image;state.creation=request.creation;digest=request.sha256;
         auto file=CreateFileW(request.configuration,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);require(file!=INVALID_HANDLE_VALUE,"Forge cannot read the mission completion configuration.");LARGE_INTEGER size{};BY_HANDLE_FILE_INFORMATION info{};
         bool ok=GetFileSizeEx(file,&size) && size.QuadPart>0 && size.QuadPart<4*1024*1024 && GetFileInformationByHandle(file,&info) && !(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT));std::vector<unsigned char> data(ok?static_cast<size_t>(size.QuadPart):0);DWORD read=0;if(ok)ok=ReadFile(file,data.data(),static_cast<DWORD>(data.size()),&read,nullptr) && read==data.size();CloseHandle(file);require(ok && sha(data.data(),data.size())==request.sha256,"The mission completion configuration changed or is damaged.");parseConfiguration(data);arm();
     }
+    if(request.operation==3)rearm();
     if(request.operation==2){require(state.armed && state.installed && !state.error && !state.phase && !state.command,"A diagnostic ending requires an active mission with completion support.");InterlockedExchange(&state.command,1);}
     request.phase=state.armed?static_cast<uint32_t>(state.phase)+1:0;request.installed=state.installed;request.events=state.events;request.map=activeMap;
     if(state.error){request.status=ERROR_INVALID_STATE;_snprintf_s(request.message,_TRUNCATE,"Mission completion error %ld: %s",state.error,state.message);}else if(state.events)strncpy_s(request.message,state.reports[(state.events-1)%64],_TRUNCATE);

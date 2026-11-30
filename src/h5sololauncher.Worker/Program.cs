@@ -26,6 +26,18 @@ try
         var result=CampaignPlayback.Run(new(new("",cache.Root,args[2],args[3],cache.Manifest.Language),cache.Id),new CallbackProgress(p=>Console.WriteLine(JsonSerializer.Serialize(p))),stop.Token);
         Console.WriteLine(JsonSerializer.Serialize(result));return result.State=="Ready"?0:1;
     }
+    // H5-014 option B, by hand (diagnostics): describe Forge's live campaign menu, or run the repair the watcher runs
+    // after a mission. Arguments: cache root, Forge folder, Forge package.
+    if(args.Length==4 && args[0] is "--menu-describe" or "--repair-menu")
+    {
+        var cache=H5SoloLauncher.Core.Runtime.PlayableCache.Open(args[1],args[2],args[3]);var ready=H5SoloLauncher.Core.Runtime.PlayableCache.Resolve(cache).Prepared;
+        var config=H5SoloLauncher.Core.Runtime.PreparedCampaignStore.ConfigPath(cache.Root,"menu-config",ready.MenuConfigId);
+        if(args[0]=="--menu-describe"){Console.WriteLine(CampaignMenuRuntime.Describe(args[2],args[3],config,ready.MenuConfigId,default));return 0;}
+        var running=PackageTarget.Forge(args[2],args[3]).Find()??throw new CacheException("FORGE_NOT_RUNNING","Forge is not running.");
+        using var forge=System.Diagnostics.Process.GetProcessById(running.ProcessId);
+        var repaired=CampaignWatch.RepairAfterMission(new(new("",cache.Root,args[2],args[3],cache.Manifest.Language),cache.Id),ready,forge,new CallbackProgress(p=>Console.WriteLine(JsonSerializer.Serialize(p))),default);
+        Console.WriteLine(repaired?"Repaired (details in play.log)":"Repair failed (details in play.log)");return repaired?0:1;
+    }
     if(args.Length==3 && args[0] is "--show-forge" or "--forge-window" or "--windowed-forge")
     {Console.WriteLine(JsonSerializer.Serialize(ForgePresentation.Run(args[1],args[2],args[0]=="--show-forge",default,args[0]=="--windowed-forge")));return 0;}
     if(args.Length is 5 or 6 && args[0]=="--play")
@@ -56,6 +68,12 @@ try
     if(args.Length==6 && args[0]=="--prepare-movie")
     {
         var last=DateTime.MinValue;var result=H5SoloLauncher.Core.Runtime.CampaignMovie.Prepare(new(args[1],args[2],args[3],args[4],args[5]),new CallbackProgress(p=>{if((DateTime.UtcNow-last).TotalSeconds<5)return;last=DateTime.UtcNow;Console.WriteLine(JsonSerializer.Serialize(p));}),default);
+        Console.WriteLine(JsonSerializer.Serialize(result));return result.State=="Prepared"?0:1;
+    }
+    if(args.Length==3 && args[0]=="--prepare-ending-movies")
+    {
+        // H5-026: adds the Guardians ending movies to an existing cache: --prepare-ending-movies <dump root> <cache>.
+        var last=DateTime.MinValue;var result=H5SoloLauncher.Core.Runtime.CampaignMovie.PrepareEndings(args[1],args[2],new CallbackProgress(p=>{if((DateTime.UtcNow-last).TotalSeconds<5)return;last=DateTime.UtcNow;Console.WriteLine(JsonSerializer.Serialize(p));}),default);
         Console.WriteLine(JsonSerializer.Serialize(result));return result.State=="Prepared"?0:1;
     }
     if(args.Length==3 && args[0] is "--register-audio" or "--audio-status")

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -12,11 +12,29 @@ namespace H5SoloLauncher.Services;
 /// </summary>
 public sealed class KeyRemap
 {
-    public const int LeftAlt = 0xA4, LeftControl = 0xA2, LeftShift = 0xA0, RightShift = 0xA1, W = 0x57, A = 0x41, S = 0x53, D = 0x44;
+    public const int LeftAlt = 0xA4, LeftControl = 0xA2, LeftShift = 0xA0, RightShift = 0xA1, CapsLock = 0x14, W = 0x57, A = 0x41, S = 0x53, D = 0x44;
+    /// <summary>
+    /// Shortest time Forge sees Shift (sprint) and Caps Lock (thruster) held. Forge's frame can stall 150-200 ms (up to
+    /// 1.3 s) while it creates graphics; a tap pressed and released inside one stall is never seen as a press.
+    /// </summary>
+    public const int MinimumHoldMs = 250;
     public enum Action { Pass, Swallow }
     private bool translating, lastFront = true;
     private int heldShift;
     private readonly HashSet<int> moving = [];
+    private readonly Dictionary<int, long> pressedAt = [];
+
+    /// <summary>
+    /// For Shift and Caps Lock while Forge is in front: a release that comes less than <see cref="MinimumHoldMs"/> after
+    /// the press is held back and sent at press time + MinimumHoldMs (returned as ReleaseAt; 0 = let it through).
+    /// </summary>
+    public long HoldRelease(int key, bool down, bool injected, bool forgeInFront, long nowMs)
+    {
+        if (injected || key is not (LeftShift or RightShift or CapsLock)) return 0;
+        if (down) { pressedAt.TryAdd(key, nowMs); return 0; } // Windows repeats held keys: keep the first press
+        if (!pressedAt.Remove(key, out var at) || !forgeInFront) return 0;
+        return nowMs - at < MinimumHoldMs ? at + MinimumHoldMs : 0;
+    }
 
     /// <summary>
     /// Halo 5 starts sprinting on a Shift press made while already moving. When movement starts with Shift already held,
@@ -51,11 +69,11 @@ public sealed class KeyRemap
         translating = false; return (Action.Swallow, LeftControl);
     }
 
-    /// <summary>Only Shift, Alt and the movement keys W/A/S/D (while Forge is in front) are written: nothing else typed is recorded.</summary>
+    /// <summary>Only Shift, Alt, Caps Lock and the movement keys W/A/S/D (while Forge is in front) are written: nothing else typed is recorded.</summary>
     public static string? LogLine(int key, bool down, bool injected, bool forgeInFront, DateTime when) => key switch
     {
-        LeftShift or RightShift or LeftAlt when !injected =>
-            $"{when:HH:mm:ss.fff} {(key == LeftAlt ? "alt" : key == LeftShift ? "shift-izq" : "shift-der")} {(down ? "baja" : "sube")} forge={(forgeInFront ? 1 : 0)}",
+        LeftShift or RightShift or LeftAlt or CapsLock when !injected =>
+            $"{when:HH:mm:ss.fff} {(key == LeftAlt ? "alt" : key == LeftShift ? "shift-izq" : key == RightShift ? "shift-der" : "bloq-mayus")} {(down ? "baja" : "sube")} forge={(forgeInFront ? 1 : 0)}",
         W or A or S or D when !injected && forgeInFront => $"{when:HH:mm:ss.fff} mover-{(char)(key + 32)} {(down ? "baja" : "sube")}",
         _ => null
     };
@@ -70,6 +88,9 @@ public sealed class KeyboardHook : IDisposable
     private readonly StreamWriter? log;
     private nint hook;
     private int lastDown = -1;
+    private bool lastFront;
+    private readonly Dictionary<int, System.Threading.Timer> pendingRelease = [];
+    private readonly object pendingLock = new();
 
     public KeyboardHook(int forgeProcessId, string? logPath)
     {
@@ -96,11 +117,26 @@ public sealed class KeyboardHook : IDisposable
             var injected = (info.Flags & 0x10) != 0;
             var key = (int)info.Key;
             var front = ForgeInFront();
+            if (!injected) lock (pendingLock)
+                // A new press of a key whose short release is still held back: the key simply stays down.
+                if (down && pendingRelease.Remove(key, out var waiting)) waiting.Dispose();
             // Windows repeats held keys; log the first press only.
             if (!(down && key == lastDown) && KeyRemap.LogLine(key, down, injected, front, DateTime.Now) is { } line) log?.WriteLine(line);
             lastDown = down ? key : -1;
             var (shift, reason) = remap.RefreshShift(key, down, injected, front);
             if (shift != 0) { Send(shift, false); Send(shift, true); log?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} shift reenviado ({reason})"); }
+            var releaseAt = remap.HoldRelease(key, down, injected, front, Environment.TickCount64);
+            if (releaseAt != 0)
+            {
+                var delay = Math.Max(1, releaseAt - Environment.TickCount64);
+                lock (pendingLock)
+                {
+                    if (pendingRelease.Remove(key, out var old)) old.Dispose();
+                    pendingRelease[key] = new System.Threading.Timer(_ => Release(key), null, delay, System.Threading.Timeout.Infinite);
+                }
+                log?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} soltar retrasado {delay} ms");
+                return 1;
+            }
             var (action, send) = remap.Decide(key, down, injected, front);
             if (action == KeyRemap.Action.Swallow)
             {
@@ -111,9 +147,18 @@ public sealed class KeyboardHook : IDisposable
         return CallNextHookEx(hook, code, message, data);
     }
 
-    private bool ForgeInFront()
+    private void Release(int key)
     {
-        var window = GetForegroundWindow(); if (window == 0) return false;
+        lock (pendingLock) { if (!pendingRelease.Remove(key, out var timer)) return; timer.Dispose(); }
+        Send(key, false);
+    }
+
+    private bool ForgeInFront() => lastFront = FindForgeInFront() ?? lastFront;
+
+    /// <summary>null while Windows reports no foreground window (focus changes, full screen switches): keep the last answer.</summary>
+    private bool? FindForgeInFront()
+    {
+        var window = GetForegroundWindow(); if (window == 0) return null;
         GetWindowThreadProcessId(window, out var owner); if (owner == forgeProcess) return true;
         // Windowed UWP: the frame belongs to ApplicationFrameHost and the game's CoreWindow is its child.
         var core = FindWindowEx(window, 0, "Windows.UI.Core.CoreWindow", null);
@@ -130,6 +175,9 @@ public sealed class KeyboardHook : IDisposable
     public void Dispose()
     {
         if (hook != 0) { UnhookWindowsHookEx(hook); hook = 0; }
+        // Never leave a held-back key pressed.
+        int[] keys; lock (pendingLock) keys = [.. pendingRelease.Keys];
+        foreach (var key in keys) Release(key);
         try { log?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} arreglo de teclas detenido"); log?.Dispose(); } catch (IOException) { }
     }
 

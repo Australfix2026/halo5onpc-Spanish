@@ -23,6 +23,27 @@ int main(){
         Retention r;assert(r.keep(mission,true,false));assert(r.keep(next,true,false));assert(!r.keep(next,true,true));assert(r.released);assert(!r.keep(menu,true,false));}
     {   // The signal never releases without the option, and works even if the trap never read a campaign state.
         Retention r;assert(r.keep(mission,false,true));assert(!r.released);Retention s;assert(!s.keep(unreadable,true,true));assert(s.released);}
+    {   // 29/11 in game: the leave pass still reads the campaign state and comes before the leave signal, but Forge's
+        // status line already says it is loading the main menu. That releases once a campaign was seen.
+        Retention r;assert(r.keep(menu,true,false,false));assert(r.keep(mission,true,false,false));
+        assert(!r.keep(mission,true,false,true));assert(r.released);assert(!r.keep(menu,true,false,false));}
+    {   // The main menu loading before any campaign (or without the option) never releases.
+        Retention r;assert(r.keep(menu,true,false,true));assert(!r.released);Retention s;assert(s.keep(mission,false,false,true));assert(!s.released);}
+    assert(loadingMainMenu("loading levels\\ui\\mainmenu\\mainmenu"));
+    assert(loadingMainMenu("loading Levels/UI/MainMenu/MainMenu"));
+    assert(loadingMainMenu("loading any\\levels\\ui\\mainmenu\\mainmenu"));
+    assert(!loadingMainMenu("loaded levels\\ui\\mainmenu\\mainmenu"));
+    assert(!loadingMainMenu("load-failed levels\\ui\\mainmenu\\mainmenu"));
+    assert(!loadingMainMenu("loading levels\\campaignworld\\w1_meridian\\w1_meridian"));
+    assert(!loadingMainMenu("loading xlevels\\ui\\mainmenu\\mainmenu"));
+    assert(!loadingMainMenu("loading levels\\ui\\mainmenu\\mainmenu2"));
+    assert(!loadingMainMenu("loading "));assert(!loadingMainMenu(""));assert(!loadingMainMenu(nullptr));
+    // v4: main_game_change's next options decide it. Front end (4) from a campaign returns; another campaign game,
+    // missing/unreadable options, or a change requested from the menu do not.
+    assert(returnsToFrontEnd(mission,4,false));assert(returnsToFrontEnd(mission,4,true));
+    assert(!returnsToFrontEnd(mission,1,true));assert(!returnsToFrontEnd(mission,0xfffffffe,true));assert(!returnsToFrontEnd(mission,0xfffffffc,true));
+    assert(!returnsToFrontEnd(menu,4,true));assert(!returnsToFrontEnd(menu,1,false));
+    assert(returnsToFrontEnd(unreadable,4,true));assert(!returnsToFrontEnd(unreadable,4,false));
     assert(!(menu==mission) && menu==back);
     puts("PASS: H5-014 retention release only after leaving an active campaign, never on unreadable states.");
 }

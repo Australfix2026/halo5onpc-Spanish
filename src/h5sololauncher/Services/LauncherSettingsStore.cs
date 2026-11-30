@@ -15,7 +15,7 @@ public interface ILauncherSettingsStore
     Task SaveBackupSavesAsync(bool value) => Task.CompletedTask;
     Task<bool> LoadPrecompileGraphicsAsync() => Task.FromResult(false);
     Task SavePrecompileGraphicsAsync(bool value) => Task.CompletedTask;
-    Task<bool> LoadReleaseMenusOnExitAsync() => Task.FromResult(false);
+    Task<bool> LoadReleaseMenusOnExitAsync() => Task.FromResult(true);
     Task SaveReleaseMenusOnExitAsync(bool value) => Task.CompletedTask;
     Task<bool> LoadKeyFixAsync() => Task.FromResult(true);
     Task SaveKeyFixAsync(bool value) => Task.CompletedTask;
@@ -107,5 +107,5 @@ public sealed class LauncherSettingsStore(string settingsPath) : ILauncherSettin
     }
 
     private sealed record Settings(int SchemaVersion, string? CampaignDirectory, string? CacheDirectory = null, bool KeepRebuildData = true, bool InForgeChecks = true, bool BackupSaves = true,
-        string? UiLanguage = UiText.Spanish, string[]? RecentCaches = null, bool PrecompileGraphics = false, bool ReleaseMenusOnExit = false, bool KeyFix = true);
+        string? UiLanguage = UiText.Spanish, string[]? RecentCaches = null, bool PrecompileGraphics = false, bool ReleaseMenusOnExit = true, bool KeyFix = true);
 }

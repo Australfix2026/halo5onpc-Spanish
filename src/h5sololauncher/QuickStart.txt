@@ -1,4 +1,13 @@
-h5sololauncher 0.12.0 preview
+Preparación launcher oficial
+h5sololauncher 0.14.0-es.1 · Interfaz Bitácora
+
+Abre h5sololauncher.exe. Mantén todos los archivos de esta carpeta juntos.
+La ventana se puede redimensionar y se ajusta al área útil de cada monitor.
+Opciones, el asistente y los mensajes comparten el estilo de la pantalla principal.
+Se conservan los colores originales. El texto y los controles se renderizan al DPI del monitor.
+En pantallas pequeñas, usa la barra de desplazamiento para acceder al contenido.
+
+Notas de funcionamiento de la versión base:
 
 Open h5sololauncher.exe. Keep this entire folder together.
 0.12.0 adds preparation for all 15 campaign missions.

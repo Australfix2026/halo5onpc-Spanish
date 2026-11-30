@@ -5,17 +5,20 @@
 namespace h5runtime::movie {
 inline uint64_t base=0,bink=0,current=0;
 inline uint32_t advances=0,viewport=0,clockResult=0;
-inline void reset(){advances=0;viewport=0;clockResult=0;}
+// Frame count of the redirected campaign movie (the opening has 7966; the ending movies differ). Every other
+// header value checked below is shared by all four campaign movies (1920x1080, 29.97 fps, same audio layout).
+inline uint32_t frames=7966;
+inline void reset(uint32_t count=7966){advances=0;viewport=0;clockResult=0;frames=count;}
 inline void fullscreen(void* handle){
     if(viewport || current!=reinterpret_cast<uint64_t>(handle))return;auto object=reinterpret_cast<unsigned char*>(base+0x5eb2b90);auto header=reinterpret_cast<uint32_t*>(handle);auto rect=reinterpret_cast<float*>(object+48);
     bool initial=rect[0]==0 && rect[1]==1 && rect[2]==0 && rect[3]==1;
     bool centered=rect[0]>0 && rect[1]<1 && rect[2]>0 && rect[3]<1 && rect[0]+rect[1]==1 && rect[2]+rect[3]==1 && rect[1]-rect[0]==rect[3]-rect[2];
-    if(*reinterpret_cast<void**>(object+16)!=handle || header[0]!=1920 || header[1]!=1080 || header[2]!=7966 || header[5]!=2997 || header[6]!=100 || *reinterpret_cast<uint32_t*>(object+32)!=0x380012 || !(initial || centered)){viewport=2;return;}
+    if(*reinterpret_cast<void**>(object+16)!=handle || header[0]!=1920 || header[1]!=1080 || header[2]!=frames || header[5]!=2997 || header[6]!=100 || *reinterpret_cast<uint32_t*>(object+32)!=0x380012 || !(initial || centered)){viewport=2;return;}
     *reinterpret_cast<uint32_t*>(object+32)&=~0x80000u;const float full[]={0,1,0,1};memcpy(object+48,full,sizeof(full));MemoryBarrier();viewport=1;
 }
 inline void alignClock(void* handle){
     if(current!=reinterpret_cast<uint64_t>(handle) || (clockResult && clockResult!=10))return;auto bytes=reinterpret_cast<unsigned char*>(handle);auto header=reinterpret_cast<uint32_t*>(handle);
-    if(header[0]!=1920 || header[1]!=1080 || header[2]!=7966 || header[5]!=2997 || header[6]!=100 || *reinterpret_cast<uint32_t*>(bytes+0x150)!=3 || *reinterpret_cast<uint32_t*>(bytes+0x534)!=0){clockResult=2;return;}
+    if(header[0]!=1920 || header[1]!=1080 || header[2]!=frames || header[5]!=2997 || header[6]!=100 || *reinterpret_cast<uint32_t*>(bytes+0x150)!=3 || *reinterpret_cast<uint32_t*>(bytes+0x534)!=0){clockResult=2;return;}
     auto sounds=*reinterpret_cast<unsigned char**>(bytes+0x1a0);if(!sounds){clockResult=3;return;}uint64_t least=UINT64_MAX,most=0;bool ready=true;
     for(unsigned i=0;i<3;++i){auto sound=sounds+i*0x1c0;auto context=reinterpret_cast<unsigned char*>((reinterpret_cast<uintptr_t>(sound)+0x73)&~uintptr_t(7));
         if(*reinterpret_cast<uint32_t*>(sound+0x34)!=48000 || *reinterpret_cast<uint32_t*>(sound+0x38)!=16 || *reinterpret_cast<uint32_t*>(sound+0x3c)!=2 || !*reinterpret_cast<void**>(context+0x38)){clockResult=4;return;}

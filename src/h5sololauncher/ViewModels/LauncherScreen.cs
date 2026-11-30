@@ -7,6 +7,11 @@ namespace H5SoloLauncher.ViewModels;
 
 public sealed record CacheChoice(string Path, string Label);
 public sealed record LanguageChoice(string Code, string Label);
+/// <summary>One line of the start-up log: a step and whether it has finished.</summary>
+public sealed record StartLogLine(string Text, bool Done)
+{
+    public string Mark => Done ? "✓" : "·";
+}
 
 /// <summary>
 /// The simplified window: one status line, one Play button and a few short labels, in Spanish or English.
@@ -54,6 +59,7 @@ public sealed class LauncherScreen : INotifyPropertyChanged
 
     // ---- Fixed labels (all from UiText so the language option covers them) ----
     public string Title => UiText.T("Title");
+    public string WindowTitle => $"{Title} · {LauncherVersion.ReleaseName}";
     public string VersionText => UiText.F("Version", LauncherVersion.Display);
     public string CacheLabel => UiText.T("Cache");
     public string VoicesLabel => UiText.T("Voices");
@@ -140,6 +146,7 @@ public sealed class LauncherScreen : INotifyPropertyChanged
         switch (cache.StartState)
         {
             case "Ready": return (UiText.T("StatusInGame"), UiText.T("SubInGame"));
+            case "Exited" when cache.StartCode == "MISSION_LEFT": return (UiText.T("StatusMissionLeft"), UiText.T("SubMissionLeft"));
             case "Exited": return (UiText.T("StatusClosed"), string.Empty);
             case "Detached": return (UiText.T("StatusStopped"), string.Empty);
             case "Paused": return (UiText.T("StatusPaused"), UiText.T("SubPaused"));
@@ -155,6 +162,21 @@ public sealed class LauncherScreen : INotifyPropertyChanged
         return lastStep.Length > 0 ? lastStep + "…" : fallback;
     }
     public bool HasSub => Sub.Length > 0;
+
+    // ---- Start-up log ("Bitácora", 29/11): the steps of the current Play, oldest first, the running one last ----
+    private readonly List<string> startSteps = [];
+    private bool wasPlaying;
+    private void TrackStart()
+    {
+        var playing = Cache?.IsPlaying == true;
+        if (playing && !wasPlaying) startSteps.Clear(); // a new Play starts a new log
+        wasPlaying = playing;
+        if (playing && UiText.PlayStep(Cache!.ProgressStage) is { } step && (startSteps.Count == 0 || startSteps[^1] != step.Text)) startSteps.Add(step.Text);
+    }
+    public IReadOnlyList<StartLogLine> StartLog =>
+        startSteps.Select((text, index) => new StartLogLine(text, index < startSteps.Count - 1 || Cache?.IsPlaying != true)).ToArray();
+    /// <summary>Shown while Forge starts and while playing; a failed start shows its problem instead.</summary>
+    public bool HasStartLog => startSteps.Count > 0 && (Cache?.IsPlaying == true || Cache?.IsWatching == true || Cache?.StartState == "Ready");
     public bool ShowProgress => Cache?.IsWorking == true || Main.IsChecking;
     public bool ProgressIndeterminate => Cache?.IsIndeterminate != false;
     public double Percent => Cache?.Percent ?? 0;
@@ -183,7 +205,7 @@ public sealed class LauncherScreen : INotifyPropertyChanged
     public bool BackupSaves { get => Cache?.BackupSavesBeforePlay ?? true; set { if (Cache is not null) Cache.BackupSavesBeforePlay = value; } }
     public bool InForgeChecks { get => Cache?.InForgeChecks ?? true; set { if (Cache is not null) Cache.InForgeChecks = value; } }
     public bool PrecompileGraphics { get => Cache?.PrecompileGraphics ?? false; set { if (Cache is not null) Cache.PrecompileGraphics = value; } }
-    public bool ReleaseMenusOnExit { get => Cache?.ReleaseMenusOnExit ?? false; set { if (Cache is not null) Cache.ReleaseMenusOnExit = value; } }
+    public bool ReleaseMenusOnExit { get => Cache?.ReleaseMenusOnExit ?? true; set { if (Cache is not null) Cache.ReleaseMenusOnExit = value; } }
     public bool KeyFix { get => Cache?.KeyFix ?? false; set { if (Cache is not null) Cache.KeyFix = value; } }
     public string GraphicsText { get; private set; } = string.Empty;
     public void ClearLearnedGraphics()
@@ -271,7 +293,7 @@ public sealed class LauncherScreen : INotifyPropertyChanged
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    public void Refresh() { TrackStart(); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty)); }
     public void RefreshTimer() { if (Cache?.IsPreparing == true) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ElapsedText))); }
     public event PropertyChangedEventHandler? PropertyChanged;
 }

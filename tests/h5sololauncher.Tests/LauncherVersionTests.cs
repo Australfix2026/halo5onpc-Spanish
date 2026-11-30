@@ -10,9 +10,9 @@ public sealed class LauncherVersionTests
     [Fact]
     public void LauncherAndWorkerCarryTheModVersion()
     {
-        Assert.StartsWith("0.13.0-es.1", LauncherVersion.Informational);
+        Assert.StartsWith("0.14.0-es.1", LauncherVersion.Informational);
         var worker = System.Reflection.Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "h5sololauncher.Worker.dll"));
-        Assert.StartsWith("0.13.0-es.1", LauncherVersion.Read(worker)); // The worker writes it into the play log's Session event.
+        Assert.StartsWith("0.14.0-es.1", LauncherVersion.Read(worker)); // The worker writes it into the play log's Session event.
     }
 
     [Theory]
@@ -27,7 +27,7 @@ public sealed class LauncherVersionTests
     public async Task WindowTitleAndCopiedDetailsShowTheVersion()
     {
         var model = new MainWindowViewModel(new Checker(), CampaignDumpViewModelTests.Empty());
-        Assert.StartsWith("h5sololauncher 0.13.0-es.1", model.WindowTitle);
+        Assert.StartsWith("h5sololauncher 0.14.0-es.1", model.WindowTitle);
         await model.CheckAsync();
         Assert.StartsWith("h5sololauncher " + LauncherVersion.Informational, model.Details);
     }

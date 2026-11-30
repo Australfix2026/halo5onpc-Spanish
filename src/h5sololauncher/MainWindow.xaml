@@ -1,215 +1,234 @@
 <Window x:Class="H5SoloLauncher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{Binding Title}" Width="540" SizeToContent="Height" MinHeight="380" ResizeMode="CanMinimize"
+        Title="{Binding WindowTitle}" Width="760" Height="620" MinWidth="480" MinHeight="320" ResizeMode="CanResize" Style="{DynamicResource LauncherWindow}"
         WindowStartupLocation="CenterScreen" Loaded="Window_Loaded" Closing="Window_Closing" Closed="Window_Closed"
-        FontFamily="Segoe UI" FontSize="14"
-        Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
-        Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}">
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="Visible" />
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="14,6" />
-            <Setter Property="MinHeight" Value="32" />
-        </Style>
-        <Style x:Key="Link" TargetType="Button">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <TextBlock x:Name="text" Text="{TemplateBinding Content}" Foreground="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}" Cursor="Hand" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="text" Property="TextDecorations" Value="Underline" /></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="text" Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" /></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="Margin" Value="0,0,18,0" />
-            <Setter Property="FontSize" Value="12" />
-        </Style>
-        <Style x:Key="Section" TargetType="TextBlock">
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,10,0,6" />
-        </Style>
-        <Style x:Key="Gray" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style x:Key="Play" TargetType="Button">
-            <Setter Property="Background" Value="#0067C0" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="FontSize" Value="17" />
-            <Setter Property="MinHeight" Value="46" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="#1975C5" /></Trigger>
-                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Background" Value="#005A9E" /></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Background" Value="#9AA6B2" /></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="22,18,22,16">
-        <!-- ===== Main view ===== -->
-        <StackPanel Visibility="{Binding IsMain, Converter={StaticResource Visible}}">
-            <TextBlock Text="{Binding Title}" FontSize="22" />
-            <TextBlock Text="{Binding VersionText}" Style="{StaticResource Gray}" Margin="0,0,0,14" />
+    <!-- "Bitácora": a strip with the project and version, then each view. The root paints the window colour too,
+         so snapshots of the content match the real window. -->
+    <DockPanel Background="{DynamicResource WindowBrush}">
+        <ContentControl DockPanel.Dock="Top" Content="edition" ContentTemplate="{StaticResource EditionHeader}" />
 
-            <Border Visibility="{Binding HasLanguageWarning, Converter={StaticResource Visible}}" Background="#FFF4CE" BorderBrush="#E8C766" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="{Binding LanguageWarning}" TextWrapping="Wrap" Foreground="#3B2F00" />
-                    <TextBlock Text="{Binding LanguageWarningHint}" TextWrapping="Wrap" Foreground="#5C4A00" FontSize="12" Margin="0,4,0,10" />
-                    <WrapPanel>
-                        <Button Content="{Binding OpenLanguagesText}" Click="OpenLanguages_Click" Margin="0,0,8,0" />
-                        <Button Content="{Binding PlayAnywayText}" Click="PlayAnyway_Click" Margin="0,0,8,0" />
-                        <Button Content="{Binding CloseText}" Click="DismissLanguage_Click" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
+        <Grid Margin="24,20,24,20">
+            <!-- ===== Main view ===== -->
+            <ScrollViewer Visibility="{Binding IsMain, Converter={StaticResource Visible}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Title, Converter={StaticResource Upper}}" Style="{StaticResource Heading}" TextWrapping="Wrap" />
 
-            <Border BorderBrush="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}" BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,14">
-                <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
-                    <TextBlock Text="{Binding CacheLabel}" VerticalAlignment="Center" Margin="0,4" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Caches}" SelectedItem="{Binding SelectedCache}" DisplayMemberPath="Label"
-                              IsEnabled="{Binding CanChangeCache}" Margin="0,4" AutomationProperties.Name="{Binding CacheLabel}" />
-                    <TextBlock Grid.Row="1" Text="{Binding VoicesLabel}" Margin="0,6" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding VoicesText}" Margin="0,6" />
-                    <TextBlock Grid.Row="2" Text="{Binding BackupLabel}" Margin="0,6" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BackupText}" Margin="0,6" />
-                </Grid>
-            </Border>
-
-            <TextBlock Text="{Binding Status}" FontSize="15" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock Text="{Binding Sub}" Style="{StaticResource Gray}" Margin="0,2,0,0" Visibility="{Binding HasSub, Converter={StaticResource Visible}}" />
-            <ProgressBar Height="3" Margin="0,8,0,0" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding ProgressIndeterminate}"
-                         Visibility="{Binding ShowProgress, Converter={StaticResource Visible}}" />
-            <Button Content="{Binding StoreText}" Click="FindHalo_Click" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="{Binding ShowStoreButton, Converter={StaticResource Visible}}" />
-
-            <Button Content="{Binding PlayText}" Style="{StaticResource Play}" Click="Play_Click" IsEnabled="{Binding CanPlay}" IsDefault="True" Margin="0,16,0,0" />
-            <Button Content="{Binding CancelText}" Click="Cancel_Click" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="{Binding CanCancel, Converter={StaticResource Visible}}" />
-
-            <WrapPanel Margin="0,18,0,0">
-                <Button Content="{Binding NewCacheText}" Style="{StaticResource Link}" Click="NewCache_Click" />
-                <Button Content="{Binding OptionsText}" Style="{StaticResource Link}" Click="Options_Click" />
-                <Button Content="{Binding OpenBackupsText}" Style="{StaticResource Link}" Click="OpenBackups_Click" />
-                <Button Content="{Binding CopyDetailsText}" Style="{StaticResource Link}" Click="Copy_Click" />
-            </WrapPanel>
-            <TextBlock Text="{Binding Main.CopyFeedback}" Style="{StaticResource Gray}" Margin="0,6,0,0" />
-        </StackPanel>
-
-        <!-- ===== Options ===== -->
-        <DockPanel Visibility="{Binding IsOptions, Converter={StaticResource Visible}}">
-            <TextBlock DockPanel.Dock="Top" Text="{Binding OptionsText}" FontSize="20" Margin="0,0,0,8" />
-            <Button DockPanel.Dock="Bottom" Content="{Binding BackText}" Click="Back_Click" HorizontalAlignment="Left" Margin="0,10,0,0" />
-            <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                <StackPanel>
-                    <TextBlock Text="{Binding Text[SecPlay]}" Style="{StaticResource Section}" />
-                    <CheckBox Content="{Binding Text[OptBackups]}" IsChecked="{Binding BackupSaves}" Margin="0,0,0,8" />
-                    <CheckBox Content="{Binding Text[OptChecks]}" IsChecked="{Binding InForgeChecks}" Margin="0,0,0,2" />
-                    <TextBlock Text="{Binding Text[OptChecksHint]}" Style="{StaticResource Gray}" Margin="22,0,0,8" />
-
-                    <TextBlock Text="{Binding Text[SecFixes]}" Style="{StaticResource Section}" />
-                    <CheckBox Content="{Binding Text[OptKeyFix]}" IsChecked="{Binding KeyFix}" Margin="0,0,0,2" />
-                    <TextBlock Text="{Binding Text[OptKeyFixHint]}" Style="{StaticResource Gray}" Margin="22,0,0,8" />
-                    <CheckBox Content="{Binding Text[OptPrecompile]}" IsChecked="{Binding PrecompileGraphics}" Margin="0,0,0,2" />
-                    <TextBlock Text="{Binding Text[OptPrecompileHint]}" Style="{StaticResource Gray}" Margin="22,0,0,4" />
-                    <StackPanel Orientation="Horizontal" Margin="22,0,0,8">
-                        <Button Content="{Binding Text[OptClearGraphics]}" Click="ClearGraphics_Click" HorizontalAlignment="Left" />
-                        <TextBlock Text="{Binding GraphicsText}" Style="{StaticResource Gray}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <Border Visibility="{Binding HasLanguageWarning, Converter={StaticResource Visible}}" Style="{StaticResource Warning}" Margin="0,14,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{Binding LanguageWarning}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource WarnInkBrush}" />
+                        <TextBlock Text="{Binding LanguageWarningHint}" TextWrapping="Wrap" Foreground="{DynamicResource WarnSoftBrush}" FontSize="13" Margin="0,4,0,10" />
+                        <WrapPanel>
+                            <Button Content="{Binding OpenLanguagesText}" Click="OpenLanguages_Click" Margin="0,0,8,4" />
+                            <Button Content="{Binding PlayAnywayText}" Click="PlayAnyway_Click" Margin="0,0,8,4" />
+                            <Button Content="{Binding CloseText}" Click="DismissLanguage_Click" Margin="0,0,0,4" />
+                        </WrapPanel>
                     </StackPanel>
-                    <CheckBox Content="{Binding Text[OptExitFix]}" IsChecked="{Binding ReleaseMenusOnExit}" Margin="0,0,0,2" />
-                    <TextBlock Text="{Binding Text[OptExitFixHint]}" Style="{StaticResource Gray}" Margin="22,0,0,8" />
+                </Border>
 
-                    <TextBlock Text="{Binding Text[SecCache]}" Style="{StaticResource Section}" />
-                    <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,0,0,8" />
-                    <Button Content="{Binding Text[OptFullCheck]}" Click="FullCheck_Click" IsEnabled="{Binding CanForgetVerifiedFiles}" HorizontalAlignment="Left" Margin="0,0,0,10" />
-                    <TextBlock Text="{Binding Text[OptDump]}" Margin="0,0,0,4" />
-                    <DockPanel Margin="0,0,0,8">
-                        <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCampaign_Click" IsEnabled="{Binding Main.CanChooseCampaignFolder}" Margin="8,0,0,0" />
-                        <TextBlock Text="{Binding DumpText}" Style="{StaticResource Gray}" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding DumpState}" Style="{StaticResource Gray}" Margin="0,0,0,8" />
+                <!-- Cache, voices and backup as ruled rows. -->
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border Grid.ColumnSpan="2" Style="{StaticResource Divider}" />
+                    <TextBlock Grid.Row="1" Text="{Binding CacheLabel, Converter={StaticResource Upper}, ConverterParameter=lower}" Foreground="{DynamicResource SoftBrush}" VerticalAlignment="Center" Margin="0,6" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Caches}" SelectedItem="{Binding SelectedCache}" DisplayMemberPath="Label"
+                              IsEnabled="{Binding CanChangeCache}" Margin="0,6" AutomationProperties.Name="{Binding CacheLabel}" />
+                    <Border Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Divider}" />
+                    <TextBlock Grid.Row="3" Text="{Binding VoicesLabel, Converter={StaticResource Upper}, ConverterParameter=lower}" Foreground="{DynamicResource SoftBrush}" Margin="0,8" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding VoicesText}" Margin="0,8" TextWrapping="Wrap" />
+                    <Border Grid.Row="4" Grid.ColumnSpan="2" Style="{StaticResource Divider}" />
+                    <TextBlock Grid.Row="5" Text="{Binding BackupLabel, Converter={StaticResource Upper}, ConverterParameter=lower}" Foreground="{DynamicResource SoftBrush}" Margin="0,8" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding BackupText}" Margin="0,8" TextWrapping="Wrap" />
+                    <Border Grid.Row="6" Grid.ColumnSpan="2" Style="{StaticResource Divider}" />
+                </Grid>
 
-                    <TextBlock Text="{Binding Text[SecLanguage]}" Style="{StaticResource Section}" />
-                    <ComboBox ItemsSource="{Binding UiLanguages}" SelectedItem="{Binding SelectedUiLanguage}" DisplayMemberPath="Label" Width="200" HorizontalAlignment="Left"
-                              AutomationProperties.Name="{Binding Text[OptLanguage]}" />
-                    <TextBlock Text="{Binding Text[OptLanguageHint]}" Style="{StaticResource Gray}" Margin="0,2,0,10" />
+                <!-- The start-up steps, while Forge starts and while playing. -->
+                <Border Style="{StaticResource Card}" Padding="10,8" Margin="0,14,0,0" Visibility="{Binding HasStartLog, Converter={StaticResource Visible}}">
+                    <ItemsControl ItemsSource="{Binding StartLog}" FontSize="14">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,2">
+                                    <TextBlock x:Name="mark" Text="{Binding Mark}" Width="24" DockPanel.Dock="Left" Foreground="{DynamicResource OkBrush}" />
+                                    <TextBlock x:Name="line" Text="{Binding Text, Converter={StaticResource Upper}, ConverterParameter=lower}" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Done}" Value="False">
+                                        <Setter TargetName="mark" Property="Foreground" Value="{DynamicResource SoftBrush}" />
+                                        <Setter TargetName="line" Property="Foreground" Value="{DynamicResource SoftBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
 
-                    <Expander Header="{Binding Text[OptTools]}" Margin="0,4,0,4">
-                        <StackPanel Margin="0,8,0,0">
-                            <WrapPanel Margin="0,0,0,8">
-                                <Button Content="{Binding Text[OptCheckForge]}" Click="Check_Click" IsEnabled="{Binding Main.CanCheck}" Margin="0,0,8,4" />
-                                <Button Content="{Binding Text[OptStartForge]}" Click="StartForge_Click" IsEnabled="{Binding Main.CanStartForge}" Margin="0,0,8,4" />
-                                <Button Content="{Binding Text[OptPrepareOnly]}" Click="Prepare_Click" IsEnabled="{Binding Main.Cache.CanPrepare}" Margin="0,0,8,4" />
-                                <Button Content="{Binding Text[OptRecheck]}" Click="RecheckCampaign_Click" IsEnabled="{Binding Main.CanRecheckCampaignFolder}" Margin="0,0,8,4" />
-                            </WrapPanel>
-                            <WrapPanel Margin="0,0,0,8">
-                                <Button Content="{Binding Text[OptShowPlan]}" Click="ShowPlan_Click" IsEnabled="{Binding Main.Cache.CanOpenPlan}" Margin="0,0,8,4" />
-                                <Button Content="{Binding Text[OptShowReport]}" Click="ShowForgeReport_Click" IsEnabled="{Binding Main.Cache.CanOpenForgeReport}" Margin="0,0,8,4" />
-                                <Button Content="{Binding Text[OptShowInputs]}" Click="ShowInputs_Click" IsEnabled="{Binding Main.Cache.CanOpenInputs}" Margin="0,0,8,4" />
-                            </WrapPanel>
-                            <TextBlock Text="{Binding Text[OptDetails]}" Margin="0,4,0,4" />
-                            <TextBox Text="{Binding Main.Details, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Height="160" VerticalScrollBarVisibility="Auto" />
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
-        </DockPanel>
-        <!-- ===== New cache wizard ===== -->
-        <StackPanel Visibility="{Binding IsWizard, Converter={StaticResource Visible}}">
-            <TextBlock Text="{Binding Text[WizTitle]}" FontSize="20" />
-            <TextBlock Text="{Binding WizardStepText}" Style="{StaticResource Gray}" Margin="0,0,0,12" />
-            <TextBlock Text="{Binding WizardText}" TextWrapping="Wrap" Margin="0,0,0,12" />
-            <TextBlock Text="{Binding Text[WizNeedForge]}" Foreground="#A4262C" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="{Binding WizardNeedsForge, Converter={StaticResource Visible}}" />
-
-            <StackPanel Visibility="{Binding WizardOnDump, Converter={StaticResource Visible}}">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCampaign_Click" IsEnabled="{Binding Main.CanChooseCampaignFolder}" Margin="8,0,0,0" />
-                    <TextBlock Text="{Binding DumpText}" Style="{StaticResource Gray}" VerticalAlignment="Center" />
-                </DockPanel>
-                <TextBlock Text="{Binding DumpState}" Margin="0,6,0,0" />
-            </StackPanel>
-
-            <StackPanel Visibility="{Binding WizardOnCache, Converter={StaticResource Visible}}">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCache_Click" IsEnabled="{Binding Main.Cache.CanChoose}" Margin="8,0,0,0" />
-                    <TextBlock Text="{Binding Main.Cache.Directory}" Style="{StaticResource Gray}" VerticalAlignment="Center" />
-                </DockPanel>
-                <TextBlock Text="{Binding SpaceText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Text[Wiz2Low]}" Foreground="#A4262C" Visibility="{Binding LowSpace, Converter={StaticResource Visible}}" />
-                <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,8,0,0" />
-            </StackPanel>
-
-            <StackPanel Visibility="{Binding WizardOnVoices, Converter={StaticResource Visible}}">
-                <ComboBox ItemsSource="{Binding Voices}" SelectedItem="{Binding SelectedVoice}" DisplayMemberPath="Label" Width="240" HorizontalAlignment="Left" />
-            </StackPanel>
-
-            <StackPanel Visibility="{Binding WizardOnPrepare, Converter={StaticResource Visible}}">
-                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding ElapsedText}" Style="{StaticResource Gray}" />
-                <ProgressBar Height="3" Margin="0,8,0,0" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding ProgressIndeterminate}"
+                <TextBlock Text="{Binding Status}" FontSize="15" TextWrapping="Wrap" Margin="0,14,0,0" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding Sub}" Style="{StaticResource Gray}" Margin="0,3,0,0" Visibility="{Binding HasSub, Converter={StaticResource Visible}}" />
+                <ProgressBar Margin="0,10,0,0" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding ProgressIndeterminate}"
                              Visibility="{Binding ShowProgress, Converter={StaticResource Visible}}" />
-                <TextBlock Text="{Binding WizardResult}" Margin="0,8,0,0" />
+                <Button Content="{Binding StoreText}" Click="FindHalo_Click" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="{Binding ShowStoreButton, Converter={StaticResource Visible}}" />
+
+                <Button Content="{Binding PlayText}" Style="{StaticResource Play}" Click="Play_Click" IsEnabled="{Binding CanPlay}" IsDefault="True" Margin="0,16,0,0" />
+                <Button Content="{Binding CancelText}" Click="Cancel_Click" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="{Binding CanCancel, Converter={StaticResource Visible}}" />
+
+                <WrapPanel Margin="0,16,0,0">
+                    <Button Content="{Binding NewCacheText}" Style="{StaticResource Link}" Click="NewCache_Click" />
+                    <Button Content="{Binding OptionsText}" Style="{StaticResource Link}" Click="Options_Click" />
+                    <Button Content="{Binding OpenBackupsText}" Style="{StaticResource Link}" Click="OpenBackups_Click" />
+                    <Button Content="{Binding CopyDetailsText}" Style="{StaticResource Link}" Click="Copy_Click" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Main.CopyFeedback}" Style="{StaticResource Gray}" Margin="0,2,0,0" />
             </StackPanel>
 
-            <WrapPanel Margin="0,18,0,0">
-                <Button Content="{Binding BackText}" Click="WizardBack_Click" Margin="0,0,8,0" />
-                <Button Content="{Binding Text[WizNext]}" Click="WizardNext_Click" IsEnabled="{Binding CanWizardNext}" Visibility="{Binding WizardBeforePrepare, Converter={StaticResource Visible}}" Margin="0,0,8,0" />
-                <Button Content="{Binding Text[WizPrepare]}" Click="WizardPrepare_Click" IsEnabled="{Binding CanWizardPrepare}" Visibility="{Binding WizardOnPrepare, Converter={StaticResource Visible}}" Margin="0,0,8,0" />
-                <Button Content="{Binding CancelText}" Click="Cancel_Click" Visibility="{Binding CanCancel, Converter={StaticResource Visible}}" />
-            </WrapPanel>
-        </StackPanel>
-    </Grid>
+            </ScrollViewer>
+
+            <!-- ===== Options: the same ruled sections, type and spacing as the main view ===== -->
+            <DockPanel Visibility="{Binding IsOptions, Converter={StaticResource Visible}}">
+                <TextBlock DockPanel.Dock="Top" Text="{Binding OptionsText, Converter={StaticResource Upper}}" Style="{StaticResource Heading}" Margin="0,0,0,12" />
+                <Button DockPanel.Dock="Bottom" Content="{Binding BackText}" Click="Back_Click" HorizontalAlignment="Left" MinWidth="100" Margin="0,14,0,0" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
+                    <StackPanel>
+
+                        <!-- Play preferences and language, using full-width ruled sections. -->
+                        <StackPanel>
+                            <Border Style="{StaticResource SectionPanel}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Text[SecPlay], Converter={StaticResource Upper}}" Style="{StaticResource Section}" />
+                                    <CheckBox Content="{Binding Text[OptBackups]}" IsChecked="{Binding BackupSaves}" Margin="0,0,0,10" />
+                                    <CheckBox Content="{Binding Text[OptChecks]}" IsChecked="{Binding InForgeChecks}" />
+                                    <TextBlock Text="{Binding Text[OptChecksHint]}" Style="{StaticResource Hint}" Margin="28,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SectionPanel}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Text[SecLanguage], Converter={StaticResource Upper}}" Style="{StaticResource Section}" />
+                                    <ComboBox ItemsSource="{Binding UiLanguages}" SelectedItem="{Binding SelectedUiLanguage}" DisplayMemberPath="Label"
+                                              AutomationProperties.Name="{Binding Text[OptLanguage]}" Margin="0,0,0,6" />
+                                    <TextBlock Text="{Binding Text[OptLanguageHint]}" Style="{StaticResource Gray}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Fixes. -->
+                        <Border Style="{StaticResource SectionPanel}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Text[SecFixes], Converter={StaticResource Upper}}" Style="{StaticResource Section}" />
+                                <CheckBox Content="{Binding Text[OptKeyFix]}" IsChecked="{Binding KeyFix}" />
+                                <TextBlock Text="{Binding Text[OptKeyFixHint]}" Style="{StaticResource Hint}" />
+                                <CheckBox Content="{Binding Text[OptExitFix]}" IsChecked="{Binding ReleaseMenusOnExit}" />
+                                <TextBlock Text="{Binding Text[OptExitFixHint]}" Style="{StaticResource Hint}" />
+                                <CheckBox Content="{Binding Text[OptPrecompile]}" IsChecked="{Binding PrecompileGraphics}" />
+                                <TextBlock Text="{Binding Text[OptPrecompileHint]}" Style="{StaticResource Hint}" Margin="28,2,0,8" />
+                                <Button Content="{Binding Text[OptClearGraphics]}" Click="ClearGraphics_Click" HorizontalAlignment="Left" Margin="28,0,0,0" Padding="10,4" />
+                                <TextBlock Text="{Binding GraphicsText}" Style="{StaticResource Gray}" Margin="28,4,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Full width: cache and game dump. -->
+                        <Border Style="{StaticResource SectionPanel}" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Text[SecCache], Converter={StaticResource Upper}}" Style="{StaticResource Section}" />
+                                <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,0,0,10" />
+                                <Button Content="{Binding Text[OptFullCheck]}" Click="FullCheck_Click" IsEnabled="{Binding CanForgetVerifiedFiles}" HorizontalAlignment="Left" Padding="10,4" Margin="0,0,0,10" />
+                                <Border Style="{StaticResource Divider}" Margin="0,0,0,10" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCampaign_Click" IsEnabled="{Binding Main.CanChooseCampaignFolder}" Margin="10,0,0,0" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Text[OptDump]}" />
+                                        <TextBlock Text="{Binding DumpText}" Style="{StaticResource Gray}" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding DumpState}" Style="{StaticResource Gray}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Full width: tools for support. -->
+                        <Expander Header="{Binding Text[OptTools]}" Margin="0">
+                            <StackPanel>
+                                <WrapPanel Margin="0,0,0,4">
+                                    <Button Content="{Binding Text[OptCheckForge]}" Click="Check_Click" IsEnabled="{Binding Main.CanCheck}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptStartForge]}" Click="StartForge_Click" IsEnabled="{Binding Main.CanStartForge}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptPrepareOnly]}" Click="Prepare_Click" IsEnabled="{Binding Main.Cache.CanPrepare}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptRecheck]}" Click="RecheckCampaign_Click" IsEnabled="{Binding Main.CanRecheckCampaignFolder}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptShowPlan]}" Click="ShowPlan_Click" IsEnabled="{Binding Main.Cache.CanOpenPlan}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptShowReport]}" Click="ShowForgeReport_Click" IsEnabled="{Binding Main.Cache.CanOpenForgeReport}" Margin="0,0,8,8" />
+                                    <Button Content="{Binding Text[OptShowInputs]}" Click="ShowInputs_Click" IsEnabled="{Binding Main.Cache.CanOpenInputs}" Margin="0,0,8,8" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding Text[OptDetails]}" Style="{StaticResource Gray}" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding Main.Details, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="13" Height="180" VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- ===== New cache assistant ===== -->
+            <DockPanel Visibility="{Binding IsWizard, Converter={StaticResource Visible}}">
+                <StackPanel DockPanel.Dock="Top">
+                <TextBlock Text="{Binding Text[WizTitle], Converter={StaticResource Upper}}" Style="{StaticResource Heading}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding WizardStepText, Converter={StaticResource Upper}, ConverterParameter=lower}" Foreground="{DynamicResource AccentBrush}" FontSize="13" Margin="0,6,0,18" />
+
+                </StackPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                    <Button DockPanel.Dock="Left" Content="{Binding BackText}" Click="WizardBack_Click" MinWidth="100" />
+                    <Button DockPanel.Dock="Right" Content="{Binding Text[WizNext]}" Style="{StaticResource Accent}" Click="WizardNext_Click" IsEnabled="{Binding CanWizardNext}" MinWidth="120"
+                            Visibility="{Binding WizardBeforePrepare, Converter={StaticResource Visible}}" Margin="8,0,0,0" />
+                    <Button DockPanel.Dock="Right" Content="{Binding Text[WizPrepare]}" Style="{StaticResource Accent}" Click="WizardPrepare_Click" IsEnabled="{Binding CanWizardPrepare}" MinWidth="120"
+                            Visibility="{Binding WizardOnPrepare, Converter={StaticResource Visible}}" Margin="8,0,0,0" />
+                    <Button DockPanel.Dock="Right" Content="{Binding CancelText}" Click="Cancel_Click" Visibility="{Binding CanCancel, Converter={StaticResource Visible}}" Margin="8,0,0,0" />
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
+                <Border Style="{StaticResource SectionPanel}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding WizardText}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <TextBlock Text="{Binding Text[WizNeedForge]}" Style="{StaticResource Danger}" Margin="0,0,0,10" Visibility="{Binding WizardNeedsForge, Converter={StaticResource Visible}}" />
+
+                        <StackPanel Visibility="{Binding WizardOnDump, Converter={StaticResource Visible}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCampaign_Click" IsEnabled="{Binding Main.CanChooseCampaignFolder}" Margin="10,0,0,0" />
+                                <TextBlock Text="{Binding DumpText}" Style="{StaticResource Gray}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding DumpState}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding WizardOnCache, Converter={StaticResource Visible}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{Binding Text[OptChoose]}" Click="ChooseCache_Click" IsEnabled="{Binding Main.Cache.CanChoose}" Margin="10,0,0,0" />
+                                <TextBlock Text="{Binding Main.Cache.Directory}" Style="{StaticResource Gray}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding SpaceText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Text[Wiz2Low]}" Style="{StaticResource Danger}" Margin="0,4,0,0" Visibility="{Binding LowSpace, Converter={StaticResource Visible}}" />
+                            <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,12,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding WizardOnVoices, Converter={StaticResource Visible}}">
+                            <ComboBox ItemsSource="{Binding Voices}" SelectedItem="{Binding SelectedVoice}" DisplayMemberPath="Label" Width="260" HorizontalAlignment="Left" />
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding WizardOnPrepare, Converter={StaticResource Visible}}">
+                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ElapsedText}" Style="{StaticResource Gray}" Margin="0,2,0,0" />
+                            <ProgressBar Margin="0,10,0,0" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding ProgressIndeterminate}"
+                                         Visibility="{Binding ShowProgress, Converter={StaticResource Visible}}" />
+                            <TextBlock Text="{Binding WizardResult}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
 </Window>

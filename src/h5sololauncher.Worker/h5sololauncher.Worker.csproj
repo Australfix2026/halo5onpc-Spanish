@@ -7,7 +7,7 @@
     <AssemblyName>h5sololauncher.Worker</AssemblyName>
     <Version>0.12.0</Version>
     <!-- Versión propia de la modificación es-MX; Compilar.ps1 agrega el sello de compilación local (+local.<sello>). -->
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.13.0-es.1</InformationalVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.14.0-es.1</InformationalVersion>
     <ForgeReaderPath Condition="'$(ForgeReaderPath)' == ''">$(MSBuildThisFileDirectory)../../artifacts/forge-reader-build/Release/h5sololauncher.ForgeReader.dll</ForgeReaderPath>
     <HubBridgePath Condition="'$(HubBridgePath)' == ''">$(MSBuildThisFileDirectory)../../artifacts/forge-reader-build/Release/h5sololauncher.HubBridge.dll</HubBridgePath>
   </PropertyGroup>

@@ -67,13 +67,13 @@ public sealed class PlayOptionsTests : IDisposable
         var path = Path.Combine(root, "settings.json");
         var store = new LauncherSettingsStore(path);
         Assert.False(await store.LoadPrecompileGraphicsAsync());
-        Assert.False(await store.LoadReleaseMenusOnExitAsync());
+        Assert.True(await store.LoadReleaseMenusOnExitAsync()); // on by default since 29/11 (H5-014 option A)
         await store.SavePrecompileGraphicsAsync(true);
-        await store.SaveReleaseMenusOnExitAsync(true);
+        await store.SaveReleaseMenusOnExitAsync(false);
         await store.SaveInForgeChecksAsync(false); // unrelated saves keep the choices
         var reopened = new LauncherSettingsStore(path);
         Assert.True(await reopened.LoadPrecompileGraphicsAsync());
-        Assert.True(await reopened.LoadReleaseMenusOnExitAsync());
+        Assert.False(await reopened.LoadReleaseMenusOnExitAsync()); // a choice to turn it off is remembered
     }
 
     [Fact]

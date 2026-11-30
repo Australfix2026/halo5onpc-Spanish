@@ -36,6 +36,32 @@ public sealed class PlayableCacheTests
         Assert.Throws<CacheException>(()=>PlayableCache.Open(f.Root,"",Fixture.Package));
     }
     [Fact]
+    public void ResolveListsCachedEndingMoviesAfterTheOpeningAndIgnoresDamagedOnes()
+    {
+        using var f = new Fixture();
+        var cache = PlayableCache.Open(f.Root, "", Fixture.Package);
+        string[] Movies(PlayableRuntime runtime)
+        {
+            using var wire = new BinaryReader(File.OpenRead(PreparedCampaignStore.ConfigPath(f.Root, "movie-config", runtime.Prepared.MovieConfigId)));
+            string Text() => Encoding.UTF8.GetString(wire.ReadBytes(wire.ReadInt32()));
+            Assert.Equal(0x564d3548u, wire.ReadUInt32()); Assert.Equal(2, wire.ReadInt32()); Text(); Text();
+            var names = new string[wire.ReadInt32()];
+            for (var i = 0; i < names.Length; i++) { names[i] = Text(); Text(); wire.ReadInt64(); Assert.Equal(32, wire.ReadInt32()); wire.ReadBytes(32); }
+            Assert.Equal(wire.BaseStream.Length, wire.BaseStream.Position); return names;
+        }
+        Assert.Equal(["cin_010_halsey_60.bk2"], Movies(PlayableCache.Resolve(cache)));
+        var entries = CampaignMovie.EndingNames.Select(name =>
+        {
+            var bytes = Encoding.UTF8.GetBytes("movie " + name); var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+            var relative = "game/movies/" + sha.ToLowerInvariant() + "/" + name; var path = Path.Combine(f.Root, relative.Replace('/', '\\'));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllBytes(path, bytes); return new EndingMovie(name, relative, bytes.Length, sha);
+        }).ToArray();
+        File.WriteAllBytes(Path.Combine(f.Root, "game", "movies", "endings.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new EndingMovies(1, entries)));
+        Assert.Equal(["cin_010_halsey_60.bk2", .. CampaignMovie.EndingNames], Movies(PlayableCache.Resolve(cache)));
+        File.AppendAllText(Path.Combine(f.Root, entries[1].CachePath.Replace('/', '\\')), "changed");
+        Assert.Equal(["cin_010_halsey_60.bk2"], Movies(PlayableCache.Resolve(cache)));
+    }
+    [Fact]
     public void MovedCacheWithoutDumpIndexOrOldManifestsResolvesNewPaths()
     {
         using var f = new Fixture();

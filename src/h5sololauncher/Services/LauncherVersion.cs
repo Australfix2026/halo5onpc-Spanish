@@ -9,6 +9,7 @@ namespace H5SoloLauncher.Services;
 /// </summary>
 public static partial class LauncherVersion
 {
+    public const string ReleaseName = "Preparación launcher oficial";
     public static string Informational { get; } = Read(typeof(LauncherVersion).Assembly);
 
     /// <summary>Short form for the window title: the git commit the SDK appends is dropped and build metadata is shown in brackets.</summary>

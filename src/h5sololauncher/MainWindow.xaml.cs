@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     public MainWindow(LauncherScreen screen)
     {
         InitializeComponent();
+        WindowPlacement.Attach(this);
         this.screen = screen;
         DataContext = screen;
         clock.Tick += (_, _) => screen.RefreshTimer();

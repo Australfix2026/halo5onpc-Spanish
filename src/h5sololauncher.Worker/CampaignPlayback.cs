@@ -68,7 +68,11 @@ internal static class CampaignPlayback
             // If the player already left Forge's main menu, everything else is ready; don't fail the whole start
             // (which also skipped monitoring and its suspension guard). Ask them to open Solo themselves instead.
             try{CampaignMenuRuntime.Activate(input.ForgeRoot,input.PackageFullName,Config("menu-config",ready.MenuConfigId),ready.MenuConfigId,progress,cancellation,true);}
-            catch(CacheException error) when(error.Message.Contains("requires the main menu",StringComparison.Ordinal)){soloOpened=false;Record(new{eventName="Solo not opened automatically",reason=error.Message});}
+            // Opening Solo is a convenience: if Forge does not get there (the helper gives Forge's own menu back), the
+            // campaign is still ready and the player opens Solo by hand.
+            // 29/11: "Forge's menu changed during campaign menu setup" here failed the whole Play, so the watcher never
+            // started. The campaign menu is already published at this point; any Solo problem only means "open it yourself".
+            catch(CacheException error) when(error.Code is not ("FORGE_NOT_RUNNING" or "FORGE_PROCESS_CHANGED")){soloOpened=false;Record(new{eventName="Solo not opened automatically",reason=error.Message});}
             Begin("Showing Forge");Record(ForgePresentation.Run(input.ForgeRoot,input.PackageFullName,true,cancellation));
             return new("Ready","Solo",soloOpened?"Solo is ready in Forge. Choose an available mission, set your difficulty and start.":"Campaign is ready in Forge. Return to the main menu and open Solo to choose a mission.",pid,Details:$"Play log: {PlayLog.PathName}\n{details}",ProcessCreated:running.Created);
         }

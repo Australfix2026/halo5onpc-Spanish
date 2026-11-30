@@ -60,12 +60,43 @@ public sealed class KeyFixTests
     }
 
     [Fact]
+    public void ShortShiftAndCapsLockTapsAreHeldForTheMinimumTime()
+    {
+        var remap = new KeyRemap();
+        foreach (var key in new[] { KeyRemap.LeftShift, KeyRemap.RightShift, KeyRemap.CapsLock })
+        {
+            Assert.Equal(0, remap.HoldRelease(key, true, false, true, 1000));
+            Assert.Equal(0, remap.HoldRelease(key, true, false, true, 1030)); // key repeat keeps the first press time
+            Assert.Equal(1000 + KeyRemap.MinimumHoldMs, remap.HoldRelease(key, false, false, true, 1060));
+            remap.HoldRelease(key, true, false, true, 2000);
+            Assert.Equal(0, remap.HoldRelease(key, false, false, true, 2000 + KeyRemap.MinimumHoldMs)); // long enough already
+            remap.HoldRelease(key, true, false, true, 3000);
+            Assert.Equal(0, remap.HoldRelease(key, false, false, false, 3010)); // Forge not in front: untouched
+        }
+    }
+
+    [Fact]
+    public void HoldingLeavesOtherKeysAndOurOwnEventsAlone()
+    {
+        var remap = new KeyRemap();
+        foreach (var key in new[] { KeyRemap.LeftAlt, KeyRemap.LeftControl, KeyRemap.W, 0x20 /* space */ })
+        {
+            remap.HoldRelease(key, true, false, true, 0);
+            Assert.Equal(0, remap.HoldRelease(key, false, false, true, 10));
+        }
+        remap.HoldRelease(KeyRemap.CapsLock, true, injected: true, forgeInFront: true, 0);
+        Assert.Equal(0, remap.HoldRelease(KeyRemap.CapsLock, false, injected: true, forgeInFront: true, 10));
+        Assert.Equal(0, remap.HoldRelease(KeyRemap.CapsLock, false, false, true, 10)); // release without a recorded press
+    }
+
+    [Fact]
     public void OnlyShiftAndAltAreLogged()
     {
         var when = new DateTime(2026, 11, 26, 1, 1, 44, 120);
         Assert.Equal("01:01:44.120 shift-izq baja forge=1", KeyRemap.LogLine(KeyRemap.LeftShift, true, false, true, when));
         Assert.Equal("01:01:44.120 shift-der sube forge=0", KeyRemap.LogLine(KeyRemap.RightShift, false, false, false, when));
         Assert.Equal("01:01:44.120 alt baja forge=1", KeyRemap.LogLine(KeyRemap.LeftAlt, true, false, true, when));
+        Assert.Equal("01:01:44.120 bloq-mayus baja forge=1", KeyRemap.LogLine(KeyRemap.CapsLock, true, false, true, when));
         Assert.Equal("01:01:44.120 mover-w baja", KeyRemap.LogLine(KeyRemap.W, true, false, true, when));
         Assert.Null(KeyRemap.LogLine(KeyRemap.W, true, false, false, when)); // movement only while Forge is in front
         Assert.Null(KeyRemap.LogLine(0x45 /* E */, true, false, true, when));

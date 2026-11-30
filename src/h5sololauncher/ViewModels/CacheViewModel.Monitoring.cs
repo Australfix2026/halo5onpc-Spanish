@@ -21,14 +21,14 @@ public sealed partial class CacheViewModel
         }
     }
 
-    private bool precompileGraphics, releaseMenusOnExit;
+    private bool precompileGraphics, releaseMenusOnExit = true;
     /// <summary>"Precompilar gráficos": off until validated in game. Applies from the next Play.</summary>
     public bool PrecompileGraphics
     {
         get => precompileGraphics;
         set { if (precompileGraphics == value) return; precompileGraphics = value; Refresh(); _ = settings.SavePrecompileGraphicsAsync(value); }
     }
-    /// <summary>"Arreglo al salir al menú" (H5-014): off until validated in game. Applies from the next Play.</summary>
+    /// <summary>"Arreglo al salir al menú" (H5-014): on by default since 29/11 (option A: after a mission Forge is closed and the player uses Play again). Applies from the next Play.</summary>
     public bool ReleaseMenusOnExit
     {
         get => releaseMenusOnExit;

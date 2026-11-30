@@ -92,12 +92,16 @@ public static class PlayableCache
         var movieBytes = ConfigBytes(root, "movie-config", prepared.MovieConfigId, 16384);
         using var movieStream = new MemoryStream(movieBytes); using var reader = new BinaryReader(movieStream, new UTF8Encoding(false, true));
         string Text() { var length = reader.ReadInt32(); if (length <= 0 || length > movieStream.Length - movieStream.Position) throw Incomplete("Invalid movie configuration."); return new UTF8Encoding(false, true).GetString(reader.ReadBytes(length)); }
-        if (reader.ReadUInt32() != 0x564d3548 || reader.ReadInt32() != 1 || Text() != package) throw Incomplete("Unsupported movie configuration.");
+        var magic = reader.ReadUInt32(); var movieVersion = reader.ReadInt32();
+        if (magic != 0x564d3548 || movieVersion is not (1 or 2) || Text() != package) throw Incomplete("Unsupported movie configuration.");
         _ = Text(); // Previous machine's cache root is intentionally discarded.
+        // Version 2 (written by Resolve) lists the opening first; the ending movies are read again from the cache at Play.
+        var movieCount = movieVersion == 2 ? reader.ReadInt32() : 1;
+        if (movieCount is < 1 or > 5 || (movieVersion == 2 && Text() != "cin_010_halsey_60.bk2")) throw Incomplete("Unsupported movie configuration.");
         var path = Text(); var size = reader.ReadInt64();
         if (reader.ReadInt32() != 32) throw Incomplete("Invalid movie digest.");
         var sha = Convert.ToHexString(reader.ReadBytes(32));
-        if (movieStream.Position != movieStream.Length) throw Incomplete("Invalid movie configuration length.");
+        if (movieCount == 1 && movieStream.Position != movieStream.Length) throw Incomplete("Invalid movie configuration length.");
         var manifest = new PlayableManifest(1, audio.Language, prepared, catalogue.Maps, files.ToArray(), new("bink/cin_010_halsey_60.bk2", path, size, sha));
         Validate(root, package, manifest);
         var id = InputFiles.Save(root, "playable-manifests", manifest);
@@ -200,8 +204,13 @@ public static class PlayableCache
         var m = cache.Manifest; var movie = m.Movie;
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         void Text(string value) { var bytes = Encoding.UTF8.GetBytes(value); writer.Write(bytes.Length); writer.Write(bytes); }
-        writer.Write(0x564d3548u); writer.Write(1); Text(m.Prepared.PackageFullName); Text(cache.Root); Text(movie.CachePath);
-        writer.Write(movie.Bytes); writer.Write(32); writer.Write(Convert.FromHexString(movie.Sha256)); writer.Flush();
+        // Version 2 lists the opening first, then any cached Guardians ending movies (H5-026).
+        var endings = CampaignMovie.ReadEndings(cache.Root);
+        writer.Write(0x564d3548u); writer.Write(2); Text(m.Prepared.PackageFullName); Text(cache.Root); writer.Write(1 + endings.Length);
+        void Movie(string name, string path, long bytes, string sha) { Text(name); Text(path); writer.Write(bytes); writer.Write(32); writer.Write(Convert.FromHexString(sha)); }
+        Movie("cin_010_halsey_60.bk2", movie.CachePath, movie.Bytes, movie.Sha256);
+        foreach (var ending in endings) Movie(ending.Name, ending.CachePath, ending.Bytes, ending.Sha256);
+        writer.Flush();
         var bytes = stream.ToArray(); var movieId = InputFiles.Hash(bytes);
         InputFiles.Write(cache.Root, InputFiles.PathFor("movie-config", movieId, ".bin"), bytes);
         var content = CampaignContent.Encode(new(m.Prepared.PackageFullName, cache.Root, m.Files, m.Maps.Where(x => x.Available).ToArray()), trusted);

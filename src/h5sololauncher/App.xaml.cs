@@ -12,7 +12,9 @@ public partial class App : Application
         {
             failure.Handled=true;
             var details=UnexpectedErrorLog.Save(failure.Exception);
-            MessageBox.Show(UiText.T("ErrUnexpected")+"\n\n"+details,UiText.T("Title"),MessageBoxButton.OK,MessageBoxImage.Error);
+            // The launcher's own window (same look as the rest); the plain Windows box only if that window cannot open.
+            try{new MessageWindow(UiText.T("ErrUnexpectedTitle"),UiText.T("ErrUnexpected"),details).ShowDialog();}
+            catch(Exception){MessageBox.Show(UiText.T("ErrUnexpected")+"\n\n"+details,UiText.T("Title"),MessageBoxButton.OK,MessageBoxImage.Error);}
             Shutdown(1);
         };
         AppDomain.CurrentDomain.UnhandledException+=(_,failure)=>

@@ -11,7 +11,7 @@ public static class UiText
 
     private static readonly Dictionary<string, (string Es, string En)> Texts = new(StringComparer.Ordinal)
     {
-        ["Title"] = ("Halo 5 · Campaña", "Halo 5 · Campaign"),
+        ["Title"] = ("Halo 5: Guardians · Campaña", "Halo 5: Guardians · Campaign"),
         ["Version"] = ("Versión {0}", "Version {0}"),
         ["Cache"] = ("Caché", "Cache"),
         ["Voices"] = ("Voces", "Voices"),
@@ -52,6 +52,8 @@ public static class UiText
         ["StatusInGame"] = ("Listo. Elige tu misión en Solo.", "Ready. Pick your mission in Solo."),
         ["SubInGame"] = ("No cierres esta ventana mientras juegas.", "Keep this window open while you play."),
         ["StatusClosed"] = ("Forge se cerró. Puedes volver a jugar.", "Forge closed. You can play again."),
+        ["StatusMissionLeft"] = ("Misión terminada. Presiona Jugar para elegir otra.", "Mission ended. Press Play to choose another."),
+        ["SubMissionLeft"] = ("Forge se cerró a propósito: su menú principal no funciona después de salir de una misión.", "Forge was closed on purpose: its main menu does not work after leaving a mission."),
         ["StatusStopped"] = ("Se dejó de vigilar Forge.", "Stopped watching Forge."),
         ["StatusPaused"] = ("Detenido.", "Stopped."),
         ["SubPaused"] = ("Si Forge quedó abierto, ciérralo antes de volver a jugar.", "If Forge is still open, close it before playing again."),
@@ -87,6 +89,7 @@ public static class UiText
         ["SecFixes"] = ("Arreglos", "Fixes"),
         ["SecCache"] = ("Caché y volcado del juego", "Cache and game dump"),
         ["SecLanguage"] = ("Idioma del launcher", "Launcher language"),
+        ["ErrUnexpectedTitle"] = ("Algo salió mal", "Something went wrong"),
         ["ErrUnexpected"] = ("El launcher se detuvo por un error inesperado. Ábrelo de nuevo para continuar.", "The launcher stopped because of an unexpected error. Restart it to continue."),
         ["OptPrecompile"] = ("Precompilar gráficos", "Precompile graphics"),
         ["OptPrecompileHint"] = ("Prepara los gráficos de cada misión por adelantado. La primera vez en cada misión puede haber tirones mientras aprende.", "Prepares each mission's graphics ahead. The first time in each mission may stutter while it learns."),
@@ -95,8 +98,8 @@ public static class UiText
         ["GraphicsNone"] = ("No hay gráficos aprendidos.", "There are no learned graphics."),
         ["GraphicsForgeOpen"] = ("Cierra Forge antes de borrarlos.", "Close Forge before deleting them."),
         ["GraphicsFailed"] = ("No se pudieron borrar. Inténtalo de nuevo con Forge cerrado.", "They could not be deleted. Try again with Forge closed."),
-        ["OptExitFix"] = ("Arreglo al salir al menú (prueba)", "Fix for returning to the menu (test)"),
-        ["OptExitFixHint"] = ("Evita que Forge se cierre al abandonar una misión. Para otra misión, usa Jugar de nuevo.", "Keeps Forge from closing when you leave a mission. For another mission, use Play again."),
+        ["OptExitFix"] = ("Cerrar Forge al salir de una misión", "Close Forge when leaving a mission"),
+        ["OptExitFixHint"] = ("El menú principal de Forge no funciona después de una misión. Cuando vuelves al menú principal desde una misión, el launcher cierra Forge; para jugar otra, presiona Jugar.", "Forge's main menu does not work after a mission. When you go back to it from a mission, the launcher closes Forge; press Play for another mission."),
         ["OptKeyFix"] = ("Arreglo de teclas: Alt izquierdo agacha", "Key fix: left Alt crouches"),
         ["OptKeyFixHint"] = ("Mientras juegas, Alt izquierdo funciona como Ctrl izquierdo (deja Agacharse en Ctrl izquierdo en Forge) y Alt+Tab se hace con Alt derecho. Si empiezas a moverte con Shift ya presionado, lo vuelve a presionar para que corras. Anota Shift, Alt y W/A/S/D en keys.log.", "While playing, left Alt works as left Ctrl (keep Crouch on left Ctrl in Forge) and Alt+Tab uses right Alt. If you start moving with Shift already held, it presses it again so you sprint. Writes Shift, Alt and W/A/S/D to keys.log."),
         ["OptKeep"] = ("Guardar datos para preparar más rápido", "Keep data for faster preparation"),

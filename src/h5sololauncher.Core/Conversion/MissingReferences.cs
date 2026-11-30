@@ -13,7 +13,8 @@ namespace H5SoloLauncher.Core.Conversion;
 /// </summary>
 public static class MissingReferences
 {
-    public const string Rules = "missing-reference-none-2";
+    // Revision 3 (30/11/2026) also clears the references of empty structure lightmaps to their empty textures.
+    public const string Rules = "missing-reference-none-3";
 
     /// <summary>Returns a copy of <paramref name="tag"/> with references to <paramref name="missing"/> cleared, and how many were cleared.</summary>
     public static (byte[] Bytes, int Cleared) Clear(byte[] tag, IReadOnlySet<AssetReference> missing)

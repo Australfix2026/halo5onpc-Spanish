@@ -63,7 +63,7 @@ public sealed class PlayPreflightTests
         var preflight = worker.PlayRequest!.Preflight!;
         Assert.Equal("Match", preflight.LanguageCheck); Assert.False(preflight.ContinuedDespiteLanguage);
         Assert.Equal("Saved", preflight.Backup); Assert.Equal(@"C:\backups\20261125-100000", preflight.BackupPath);
-        Assert.StartsWith("0.13.0-es.1", preflight.LauncherVersion);
+        Assert.StartsWith("0.14.0-es.1", preflight.LauncherVersion);
         Assert.Contains(@"C:\backups\20261125-100000", model.BackupStatus);
         Assert.Contains("Save backup: Saved", model.Details);
     }

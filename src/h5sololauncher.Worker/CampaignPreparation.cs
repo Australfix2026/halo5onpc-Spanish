@@ -31,6 +31,8 @@ internal static class CampaignPreparation
             var menuRequest=new MenuConfigurationRequest(input,sources.ManifestId!,artwork.ManifestId!);var menu=MenuConfiguration.Run(menuRequest,cancellation);Require(menu.State,"Prepared",menu.Code,menu.Message,menu.Details);
             Begin("Preparing pause menus");var ui=UiResidency.Run(new(menuRequest,modules.ManifestId!),progress,cancellation);Require(ui.State,"Prepared",ui.Code,ui.Message,ui.Details);
             Begin("Preparing the opening movie");var movie=CampaignMovie.Prepare(input,progress,cancellation);Require(movie.State,"Prepared",movie.Code,movie.Message,movie.Details);
+            // H5-026: the Guardians ending movies are optional; a failure here keeps the campaign playable without them.
+            var endings=CampaignMovie.PrepareEndings(input.SourceRoot,input.CacheRoot,progress,cancellation);if(endings.State=="Paused")throw new OperationCanceledException(cancellation);
             Begin("Preparing the mission catalogue");var title=TitleAutomation.Run(new(input.ForgeRoot,input.PackageFullName),progress,cancellation);Require(title.State,"MainMenu",title.Code,title.Message,title.Details);
             var catalogue=CampaignMetadata.Run(new(input,modules.ManifestId!),()=>new CampaignRegistry(input.ForgeRoot,input.PackageFullName,input.CacheRoot),progress,cancellation);Require(catalogue.State,"Registered",catalogue.Code,catalogue.Message,catalogue.Details);
             Begin("Preparing mission completion");var completion=CompletionConfiguration.Prepare(new(input,sources.ManifestId!,catalogue.ManifestId!),progress,cancellation);Require(completion.State,"Prepared",completion.Code,completion.Message,completion.Details);

@@ -45,7 +45,7 @@ public sealed class LauncherSettingsStoreTests
         Assert.Equal(11, json.RootElement.EnumerateObject().Count()); // + InForgeChecks, + BackupSaves, + UiLanguage, + RecentCaches, + PrecompileGraphics, + ReleaseMenusOnExit, + KeyFix
         Assert.True(json.RootElement.GetProperty("KeyFix").GetBoolean()); // on by default since 26/11
         Assert.False(json.RootElement.GetProperty("PrecompileGraphics").GetBoolean());
-        Assert.False(json.RootElement.GetProperty("ReleaseMenusOnExit").GetBoolean());
+        Assert.True(json.RootElement.GetProperty("ReleaseMenusOnExit").GetBoolean()); // on by default since 29/11
         Assert.True(json.RootElement.GetProperty("BackupSaves").GetBoolean());
         Assert.Equal("es", json.RootElement.GetProperty("UiLanguage").GetString());
         Assert.Equal(JsonValueKind.Array, json.RootElement.GetProperty("RecentCaches").ValueKind);

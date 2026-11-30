@@ -71,7 +71,21 @@ public sealed partial class CacheViewModel
         if(preparedId is not null && CanPrimary)await PlayCoreAsync();
         if(revision!=pauseRevision)return;
         if(preparedId is not null && playResult is {State:"Ready",ProcessId:not null,ProcessCreated:not null} && worker is ICampaignWatchWorker watcher)
-            await WatchCoreAsync(watcher,new(new(Locations(),preparedId),playResult.ProcessId.Value,playResult.ProcessCreated.Value,InForgeChecks));
+            // The watcher needs the Play options too: "Arreglo al salir al menú" turns on the repair after a mission (H5-014).
+            await WatchCoreAsync(watcher,new(new(Locations(),preparedId,Options:PlayOptions()),playResult.ProcessId.Value,playResult.ProcessCreated.Value,InForgeChecks));
+        // A startup that fails after Forge started (e.g. "Display setup requires the main menu") still leaves Forge
+        // running and the player often keeps playing: keep the key fix (Alt, Shift, Caps Lock) until that Forge closes.
+        else if(keyFix && playResult is {State:"Failed",ProcessId:int forge})_=KeysUntilExitAsync(forge);
+    }
+    private async Task KeysUntilExitAsync(int processId)
+    {
+        System.Diagnostics.Process? process=null;
+        try{process=System.Diagnostics.Process.GetProcessById(processId);}catch(ArgumentException){return;}
+        using(process)
+        {
+            using var keys=KeyboardFactory(processId);
+            try{await process.WaitForExitAsync();}catch(InvalidOperationException){}
+        }
     }
     private async Task WatchCoreAsync(ICampaignWatchWorker watcher,CampaignWatchRequest request)
     {

@@ -19,7 +19,7 @@ public static class CampaignCompletionRuntime
             path.CopyTo(bytes,552);Encoding.ASCII.GetBytes(digest).CopyTo(bytes,4648);var result=session.Call(bytes,cancellation);
             if(U(result,12)!=0){var end=Array.IndexOf(result,(byte)0,40,512);throw new CacheException("CAMPAIGN_COMPLETION_FAILED",Encoding.UTF8.GetString(result,40,(end<0?552:end)-40));}return result;
         }
-        var observed=Call(0);if(operation==1 && U(observed,24)==0)observed=Call(1);else if(operation==2)observed=Call(2);
+        var observed=Call(0);if(operation==1 && U(observed,24)==0)observed=Call(1);else if(operation is 2 or 3)observed=Call(operation); // 3 = repair after the main menu reloaded (H5-014 option B)
         var end=Array.IndexOf(observed,(byte)0,40,512);
         return new(U(observed,24),U(observed,28),U(observed,32),U(observed,36),Encoding.UTF8.GetString(observed,40,(end<0?552:end)-40));
     }

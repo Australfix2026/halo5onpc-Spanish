@@ -36,6 +36,8 @@ public static class CacheCleanup
             ? InputFiles.Read<CacheRetention>(root, Pending, 4096) : new();
         var keep = cache.Manifest.Files.Append(cache.Manifest.Movie).Select(x => x.CachePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var map in cache.Manifest.Maps) keep.Add("game/metadata/" + map.MetadataSha256.ToLowerInvariant() + ".mapinfo");
+        keep.Add(CampaignMovie.EndingsManifest);
+        foreach (var ending in CampaignMovie.ReadEndings(root)) keep.Add(ending.CachePath);
         keep.Add(InputFiles.PathFor("playable-manifests", cache.Id));
         var p = cache.Manifest.Prepared;
         foreach (var (category,id) in new[] { ("menu-config",p.MenuConfigId), ("ui-residency",p.UiConfigId),
