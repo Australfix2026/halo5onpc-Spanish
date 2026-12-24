@@ -1,5 +1,42 @@
 # Notas de la versión
 
+**¿Encontraste un error? [Sube una captura y cuéntanos qué pasó](https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose).** Revisa antes los problemas conocidos de cada versión.
+
+## Beta 5: 0.15.0-es.1
+
+Versión del launcher: **0.15.0-es.1**. **No hay que preparar una caché nueva**: la preparación no cambió desde 0.14.0-es.1. Basta con descomprimir el launcher nuevo en su propia carpeta, elegir la misma caché y pulsar **Jugar**.
+
+### Novedades
+- **Mensajes claros cuando no se abre la campaña (H5-027):** en vez de «No se pudo abrir la campaña» a secas, el launcher explica el caso: inicio de sesión de Xbox pendiente, la app Halo que no abrió Forge, un antivirus que bloquea al launcher, Forge abierto dos veces o a medias, una ruta de datos demasiado larga o una caché que cambió. Si el error no es uno de esos, el mensaje termina con «Código: X» para que lo puedas pegar en un reporte. La espera de la app Halo pasa de 15 a 60 segundos.
+- **Voces de la cinemática de apertura (H5-028):** el video trae el sonido 5.1 en tres pistas estéreo, y el canal central (las voces) más los graves iban solo al parlante izquierdo. Ahora el launcher mezcla esa pista a los dos parlantes (a −3 dB) cuando la salida de Windows es estéreo. Con 5.1 o 7.1 no toca nada.
+- **Audio de Windows a 44,1 kHz:** el reloj de audio de la apertura ahora también se alinea con una salida de 44 100 Hz. Antes solo aceptaba 48 000 Hz y en esos equipos el video se marcaba como fallido.
+- **El launcher sigue vigilando Forge aunque falle el ayudante del video:** antes, una falla del video detenía la vigilancia (y con ella el cierre de Forge al salir de una misión). Ahora la falla queda una vez en play.log y la vigilancia continúa.
+- **Precompilar gráficos, ahora activado por defecto en instalaciones nuevas:** lo que se aprendió en partidas anteriores se crea por adelantado en 1 a 3 hilos de baja prioridad, y los gráficos ya compilados se guardan en una biblioteca en la carpeta de datos de Forge (`h5sololauncher\graphics\library.bin`, en nuestra prueba unos 38 MB más 15 MB de lo aprendido) para cargarlos en la sesión siguiente sin volver a compilarlos. Desde el menú principal también se preparan antes de entrar a la misión. Si actualizas desde 0.14, se respeta lo que tenías elegido en Opciones. La casilla **Precompilar gráficos** de Opciones apaga todo esto.
+- **«Guardar datos para preparar más rápido» desactivado por defecto en instalaciones nuevas:** esos datos solo sirven para volver a preparar más rápido y ocupan unos 88 GB por caché (82 GiB medidos en una caché es-MX); para jugar no hacen falta. Opciones muestra cuánto ocupan en tu caché. Si lo desactivas, se borran en el siguiente **Jugar** (con Forge cerrado); si lo vuelves a activar antes, no se borra nada. Si actualizas desde 0.14, la opción queda como la tenías.
+- **Espacio en el asistente:** muestra el espacio libre que hace falta para preparar (unos 165 GB) y lo que ocupa la caché al terminar (unos 68 GB, o 156 GB con los datos de preparación).
+- **Launcher más liviano:** el paquete publicado solo trae las traducciones de WPF/.NET en español e inglés (144 archivos y unos 8 MB menos).
+
+### Problemas conocidos
+- **Forge puede cerrarse en plena partida.** Lo vimos 2 veces el 07/12/2026: unos 60 segundos después de cargar una cinemática (cin_060 en la primera y cin_110 en la segunda). La causa no está confirmada. La huella de la segunda (0x7F2816787E3C8DD1) es la misma que la de los cierres al salir de una misión.
+- **Si Jugar da error, cierra Forge antes de reintentar.** Si la preparación falla con Forge ya abierto (por ejemplo «Display setup requires the main menu»), Forge queda con la campaña a medias. No juegues en ese Forge: ciérralo (y si `halo5forge.exe` sigue en el Administrador de tareas, finalízalo) y vuelve a pulsar Jugar.
+- **Puertas negras en Equipo Azul:** sin causa encontrada. Sus texturas y su material vienen completos.
+- **Zonas y rocas negras** (por ejemplo en Génesis y Guardianes): siguen, también con la caché preparada con 0.14.
+- **Manchas tipo vitrificado en Meridian:** suelos y paredes con manchas negras, blancas y azules. Siguen; la causa no está confirmada.
+- **El ayudante del video todavía puede marcar la apertura como fallida** (visto una vez el 07/12/2026, «clock 2»: el encabezado del video no era el esperado). La mezcla de voces se aplicó igual y la vigilancia siguió.
+- **Al salir de una misión, el launcher cierra Forge** y pide pulsar Jugar para elegir otra (el menú principal de Forge no funciona después de una misión).
+- El primer Jugar con una caché nueva verifica unos 65 GB; en un disco duro tarda 10 a 15 minutos.
+
+### Pruebas
+- Nativas: 9 de 9.
+- C#: suite completa (436), sin pruebas omitidas.
+- En juego (07/12 y 24/12/2026, compilación local con este mismo código): la mezcla de voces de la apertura se aplicó y el precompilado desde el menú corrió completo. Según Felipe, las cinemáticas y el audio van bien; las puertas y zonas negras siguen. Los dos cierres de Forge del 07/12 fueron con este código.
+
+### English summary
+Launcher 0.15.0-es.1. **No new cache is needed** (preparation did not change since 0.14.0-es.1): unzip the new launcher in its own folder, pick the same cache and press Play.
+New: clear messages (with an error code) when the campaign does not start; the opening movie's centre channel (voices) is mixed to both speakers on stereo output; the movie's audio clock also aligns with 44.1 kHz Windows output; monitoring continues if the movie helper fails; graphics precompilation (on by default for new installs) with a compiled-graphics library in Forge's data folder; "Keep data for faster preparation" off by default for new installs (about 88 GB per cache); real sizes in the setup wizard; smaller published launcher (only es/en WPF resources).
+Known issues: Forge can close mid-game (seen twice on 07/12/2026, cause not confirmed); if Play fails, close Forge before retrying; black doors in Blue Team; black areas and rocks; glassy blotches in Meridian; leaving a mission closes Forge.
+
+
 ## Beta 4: 0.14.0-es.1
 
 Versión del launcher: **0.14.0-es.1**. Para la corrección de zonas sin luz hay que **preparar una caché nueva**. Ponla junto a la anterior para que reutilice lo ya preparado.

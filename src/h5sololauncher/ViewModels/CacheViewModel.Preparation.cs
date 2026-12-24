@@ -8,7 +8,43 @@ namespace H5SoloLauncher.ViewModels;
 
 public sealed partial class CacheViewModel
 {
-    public bool KeepRebuildData { get; set; } = true;
+    // Off by default since 07/12/2026: the rebuild data (cache\inputs) is ~82 GB on top of the ~64 GB playable game.
+    public bool KeepRebuildData { get; set; }
+    /// <summary>Size of the rebuild data in the selected cache (0 when none or unknown).</summary>
+    public long RebuildDataBytes { get; private set; }
+    /// <summary>
+    /// Saves the choice. On a prepared cache, turning it off schedules the launcher's own cleanup, which removes the
+    /// rebuild data before the next Play (never while Forge runs); turning it back on before that cancels it.
+    /// </summary>
+    public async Task SetKeepRebuildDataAsync(bool value)
+    {
+        if (KeepRebuildData == value) return;
+        KeepRebuildData = value; Refresh();
+        try
+        {
+            await settings.SaveKeepRebuildDataAsync(value);
+            if (preparedId is not null && HasDirectory && !IsBusy)
+            {
+                var root = Directory;
+                await Task.Run(() => CacheCleanup.Schedule(root, value));
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CacheException)
+        {
+            notice = error.Message; Refresh();
+        }
+    }
+    private async Task MeasureRebuildDataAsync()
+    {
+        var root = Directory;
+        RebuildDataBytes = HasDirectory ? await Task.Run(() => FolderBytes(Path.Combine(root, "inputs"))) : 0;
+        Refresh();
+    }
+    private static long FolderBytes(string folder)
+    {
+        try { return System.IO.Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(x => x.Length) : 0; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
+    }
     private PreparationResult? preparation;
     private CampaignPlayResult? playResult;
     private string? preparedId;
@@ -47,6 +83,7 @@ public sealed partial class CacheViewModel
             var cache=await Task.Run(()=>PlayableCache.Open(locations.CacheRoot,locations.ForgeRoot,locations.PackageFullName));
             if(revision!=readyRevision || locations!=Locations() || IsPreparing || IsPlaying)return;
             preparedId=cache.Id;selectedLanguage=cache.Manifest.Language;Languages=[selectedLanguage];preparation=null;Refresh();
+            await MeasureRebuildDataAsync();
         }
         catch(Exception error)
         {
@@ -123,6 +160,7 @@ public sealed partial class CacheViewModel
             if(preparation.State=="Ready")preparedId=preparation.PreparedId;
             summary = await Task.Run(() => IndexCatalog.ReadSummary(Directory)); await LoadPlanAsync();
             FreeBytes = new DriveInfo(Path.GetPathRoot(Directory)!).AvailableFreeSpace;
+            await MeasureRebuildDataAsync();
         }
         catch (Exception e) { preparedId=null;preparation = new("Failed", "Preparation", e.Message, e is CacheException known ? known.Code : "PREPARATION_FAILED", e.ToString()); }
         finally { stop.Dispose(); stop = null; IsBusy = false; IsPreparing = false; IsStopping = false; progress = null; Refresh(); }

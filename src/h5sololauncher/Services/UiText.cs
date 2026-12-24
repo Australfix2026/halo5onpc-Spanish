@@ -80,6 +80,16 @@ public static class UiText
         ["ErrSpace"] = ("No hay espacio suficiente en el disco de la caché.", "There isn't enough space on the cache drive."),
         ["ErrForgeVersion"] = ("Esta versión de Forge no es compatible.", "This Forge version isn't supported."),
         ["ErrForgeVersionHint"] = ("Se necesita Forge 1.194.6192.2.", "Forge 1.194.6192.2 is required."),
+        ["ErrCode"] = ("Código: {0}", "Code: {0}"),
+        ["ErrSignIn"] = ("Forge no pasó de la pantalla de inicio.", "Forge didn't get past its title screen."),
+        ["ErrSignInHint"] = ("Abre Forge a mano, inicia sesión con tu cuenta Xbox hasta llegar al menú principal, ciérralo y presiona Jugar. Si no te deja iniciar sesión, instala Xbox y Xbox Identity Provider desde la Microsoft Store.",
+            "Open Forge yourself, sign in with your Xbox account until you reach the main menu, close it and press Play. If it won't let you sign in, install Xbox and Xbox Identity Provider from the Microsoft Store."),
+        ["ErrHaloStart"] = ("La app Halo no abrió Forge.", "The Halo app didn't start Forge."),
+        ["ErrHaloStartHint"] = ("Cierra Forge y la app Halo, abre la app Halo una vez y vuelve a presionar Jugar.", "Close Forge and the Halo app, open the Halo app once and press Play again."),
+        ["ErrBlocked"] = ("Algo bloqueó al launcher dentro de Forge.", "Something blocked the launcher inside Forge."),
+        ["ErrBlockedHint"] = ("Suele ser el antivirus: agrega una excepción para la carpeta del launcher y vuelve a jugar.", "Usually it's the antivirus: add an exception for the launcher folder and play again."),
+        ["ErrPathTooLong"] = ("La carpeta de datos de Forge tiene una ruta demasiado larga.", "Forge's data folder path is too long."),
+        ["ErrPathTooLongHint"] = ("Instala Forge en el disco C: y vuelve a jugar.", "Install Forge on drive C: and play again."),
         ["StoreHalo"] = ("Buscar Halo en la Store", "Find Halo in the Store"),
 
         ["OptBackups"] = ("Respaldar partidas antes de jugar", "Back up saves before playing"),
@@ -103,6 +113,12 @@ public static class UiText
         ["OptKeyFix"] = ("Arreglo de teclas: Alt izquierdo agacha", "Key fix: left Alt crouches"),
         ["OptKeyFixHint"] = ("Mientras juegas, Alt izquierdo funciona como Ctrl izquierdo (deja Agacharse en Ctrl izquierdo en Forge) y Alt+Tab se hace con Alt derecho. Si empiezas a moverte con Shift ya presionado, lo vuelve a presionar para que corras. Anota Shift, Alt y W/A/S/D en keys.log.", "While playing, left Alt works as left Ctrl (keep Crouch on left Ctrl in Forge) and Alt+Tab uses right Alt. If you start moving with Shift already held, it presses it again so you sprint. Writes Shift, Alt and W/A/S/D to keys.log."),
         ["OptKeep"] = ("Guardar datos para preparar más rápido", "Keep data for faster preparation"),
+        ["OptKeepHint"] = ("Ocupa unos {0} GB más (el juego ocupa unos {1} GB). Solo sirve para volver a preparar más rápido; para jugar no hace falta.",
+            "Uses about {0} GB more (the game uses about {1} GB). It only makes preparing again faster; playing does not need it."),
+        ["OptKeepHintHas"] = ("Esta caché guarda {0} GB de datos para preparar. Si lo desactivas, se borran la próxima vez que pulses Jugar (con Forge cerrado).",
+            "This cache keeps {0} GB of preparation data. If you turn this off, it is removed the next time you press Play (with Forge closed)."),
+        ["OptKeepHintFree"] = ("Se liberarán {0} GB la próxima vez que pulses Jugar (antes revisa la caché, así que ese inicio tarda unos minutos más). Vuelve a activarlo antes si quieres conservarlos.",
+            "{0} GB will be freed the next time you press Play (it checks the cache first, so that start takes a few minutes longer). Turn it back on before then to keep them."),
         ["OptFullCheck"] = ("Revisión completa de archivos en el próximo Jugar", "Full file check on the next Play"),
         ["OptLanguage"] = ("Idioma del launcher", "Launcher language"),
         ["OptLanguageHint"] = ("Se aplica al volver a abrir el launcher.", "Applies the next time the launcher opens."),
@@ -123,7 +139,8 @@ public static class UiText
         ["WizStep"] = ("Paso {0} de 4", "Step {0} of 4"),
         ["Wiz1"] = ("Elige la carpeta del juego extraído (la que tiene deploy, sound y bink).", "Choose the extracted game folder (the one with deploy, sound and bink)."),
         ["Wiz2"] = ("Elige dónde guardar la caché. Mejor en un SSD.", "Choose where to keep the cache. An SSD is best."),
-        ["Wiz2Space"] = ("Necesita unos {0} GB. Libres en ese disco: {1} GB.", "Needs about {0} GB. Free on that drive: {1} GB."),
+        ["Wiz2Space"] = ("Para preparar necesita unos {0} GB libres (hay {1} GB). Al terminar, la caché ocupa unos {2} GB.",
+            "Preparing needs about {0} GB free ({1} GB available). When it finishes, the cache uses about {2} GB."),
         ["Wiz2Low"] = ("No hay espacio suficiente en ese disco.", "Not enough space on that drive."),
         ["Wiz3"] = ("Elige el idioma de las voces. Windows debe tener ese idioma primero al jugar.", "Choose the voice language. Windows must list that language first when you play."),
         ["Wiz4"] = ("Todo listo. Preparar tarda entre 1 y 3 horas; puedes pausar y seguir después.", "All set. Preparing takes 1 to 3 hours; you can pause and continue later."),
@@ -195,7 +212,10 @@ public static class UiText
         return null;
     }
 
-    /// <summary>A short message and a hint for a worker error code. The code itself only appears in Copy details.</summary>
+    /// <summary>
+    /// A short message and a hint for a worker error code. Known codes only appear in Copy details; the generic message
+    /// ends its hint with "Código: X" so players can paste the code in a comment (YouTube report, 04/12).
+    /// </summary>
     public static (string Message, string Hint) Problem(string? code) => code switch
     {
         "CAMPAIGN_AUDIO_LANGUAGE" => (T("ErrLanguage"), T("ErrRestartForgeHint")),
@@ -205,9 +225,23 @@ public static class UiText
             or "CAMPAIGN_UI_NOT_READY" or "CAMPAIGN_AUDIO_NOT_READY" or "CAMPAIGN_COMPLETION_NOT_READY" or "FORGE_HELPER_VERSION_CHANGED" => (T("ErrRestartForge"), T("ErrRestartForgeHint")),
         "CACHE_NEEDS_SPACE" => (T("ErrSpace"), T("ErrPrepareHint")),
         "FORGE_VERSION_UNSUPPORTED" => (T("ErrForgeVersion"), T("ErrForgeVersionHint")),
-        { } c when c.StartsWith("CACHE_", StringComparison.Ordinal) || c.StartsWith("PLAYABLE_", StringComparison.Ordinal) => (T("ErrCache"), T("ErrCacheHint")),
-        _ => (T("ErrGeneric"), T("ErrGenericHint"))
+        // Forge waiting at Xbox sign-in or stuck before its main menu.
+        "FORGE_SIGN_IN_REQUIRED" or "FORGE_TITLE_WAIT" or "FORGE_LOCAL_STATE_MISSING" => (T("ErrSignIn"), T("ErrSignInHint")),
+        { } c when Starts(c, "FORGE_TITLE_ENTRY") => (T("ErrSignIn"), T("ErrSignInHint")),
+        "FORGE_HELPER_PATH_TOO_LONG" => (T("ErrPathTooLong"), T("ErrPathTooLongHint")),
+        // The launcher's helpers could not get into the Halo app or Forge: usually an antivirus.
+        "FORGE_ATTACH_DENIED" => (T("ErrBlocked"), T("ErrBlockedHint")),
+        { } c when (Starts(c, "FORGE_READER_") && c != "FORGE_READER_ARCHITECTURE") || Starts(c, "HALO_BRIDGE_") => (T("ErrBlocked"), T("ErrBlockedHint")),
+        // The Halo app did not start Forge.
+        { } c when Starts(c, "HALO_") => (T("ErrHaloStart"), T("ErrHaloStartHint")),
+        // Forge opened twice or was left half set up.
+        "FORGE_MULTIPLE_PROCESSES" or "FORGE_LAUNCH_BUSY" or "FORGE_SESSION_PENDING" or "FORGE_PROCESS_CHANGED" => (T("ErrRestartForge"), T("ErrRestartForgeHint")),
+        { } c when Starts(c, "FORGE_EXITED_") || Starts(c, "CAMPAIGN_MENU_") || Starts(c, "CAMPAIGN_REGISTRY_") => (T("ErrRestartForge"), T("ErrRestartForgeHint")),
+        { } c when Starts(c, "CACHE_") || Starts(c, "PLAYABLE_") || Starts(c, "PREPARED_") => (T("ErrCache"), T("ErrCacheHint")),
+        null or "" => (T("ErrGeneric"), T("ErrGenericHint")),
+        _ => (T("ErrGeneric"), T("ErrGenericHint") + " " + F("ErrCode", code))
     };
+    private static bool Starts(string code, string prefix) => code.StartsWith(prefix, StringComparison.Ordinal);
 
     /// <summary>"hoy 14:25", "ayer 09:10" or a short date.</summary>
     public static string When(DateTime value, DateTime now)

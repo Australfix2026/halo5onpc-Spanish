@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="56" viewBox="0 0 300 56" role="img" aria-label="Descargar el launcher">
+  <title>Descargar el launcher</title>
+  <rect x="1" y="1" width="298" height="54" rx="10" fill="#1f6feb" stroke="#0a3069" stroke-width="2"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 15 L30 33"/>
+    <path d="M22 26 L30 34 L38 26"/>
+    <path d="M18 40 L42 40"/>
+  </g>
+  <text x="168" y="35" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#ffffff">Descargar el launcher</text>
+</svg>

@@ -49,14 +49,25 @@ public static class TitleAutomation
             while (true)
             {
                 if (cancellation.WaitHandle.WaitOne(200)) cancellation.ThrowIfCancellationRequested(); Call(2);
-                if (phase == 3) return new("MainMenu", phase, "Forge entered its main menu automatically.");
-                if (phase == 4) return new("SignInRequired", phase, "Forge is waiting at sign-in or its title screen. Complete any sign-in prompt in Forge; no timed Solo action is required.");
+                if (AfterContinue(phase) is { } done) return done;
                 progress.Report(new("Waiting for Forge to finish sign-in", 0, 0));
             }
         }
         catch (OperationCanceledException) { return new("Paused", phase, started ? "Automatic title entry was already queued. Its buffers were kept; check Forge before continuing." : "Title entry paused before starting."); }
         catch (Exception e) { return new("Failed", phase, e.Message, e is CacheException known ? known.Code : "FORGE_TITLE_ENTRY_FAILED", e.ToString()); }
     }
+    /// <summary>
+    /// The result for a native phase seen after the title's Continue action, or null while Forge is still signing in.
+    /// Phase 4 (Forge waiting at sign-in or its title screen) carries a code so the launcher can explain it instead of
+    /// showing the generic CAMPAIGN_PLAY_FAILED message.
+    /// </summary>
+    public static TitleEntryResult? AfterContinue(int phase) => phase switch
+    {
+        3 => new("MainMenu", phase, "Forge entered its main menu automatically."),
+        4 => new("SignInRequired", phase, "Forge is waiting at sign-in or its title screen. Complete any sign-in prompt in Forge; no timed Solo action is required.", "FORGE_SIGN_IN_REQUIRED"),
+        _ => null
+    };
+
     internal static byte[] Prepare(byte[] original)
     {
         var text = new UTF8Encoding(false, true).GetString(original).TrimEnd('\0').TrimStart('\uFEFF');

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Versión oficial de Halo5OnPC (Daniel McCluskey)
+    url: https://github.com/danielmccluskey/halo5onpc
+    about: Esta es una versión modificada no oficial. Los errores de esta versión se reportan aquí, no en el repositorio original.

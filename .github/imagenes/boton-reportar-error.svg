@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="56" viewBox="0 0 300 56" role="img" aria-label="Reportar un error">
+  <title>Reportar un error</title>
+  <rect x="1" y="1" width="298" height="54" rx="10" fill="#cf222e" stroke="#82071e" stroke-width="2"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 18 L46 38 L14 38 Z"/>
+    <path d="M30 25 L30 31"/>
+  </g>
+  <circle cx="30" cy="34.5" r="1.4" fill="#ffffff"/>
+  <text x="168" y="35" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#ffffff">Reportar un error</text>
+</svg>

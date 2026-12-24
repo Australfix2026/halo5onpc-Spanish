@@ -1,5 +1,5 @@
 Preparación launcher oficial
-h5sololauncher 0.14.0-es.1 · Interfaz Bitácora
+h5sololauncher 0.15.0-es.1 · Interfaz Bitácora
 
 Abre h5sololauncher.exe. Mantén todos los archivos de esta carpeta juntos.
 La ventana se puede redimensionar y se ajusta al área útil de cada monitor.

@@ -62,17 +62,17 @@ public sealed class PlayOptionsTests : IDisposable
         Assert.Equal(linked, CampaignUiRuntime.LinkedToCompletion(new(1, 1554, 0, 0, message)));
 
     [Fact]
-    public async Task BothOptionsDefaultOffAndAreRemembered()
+    public async Task BothOptionsDefaultOnAndAreRemembered()
     {
         var path = Path.Combine(root, "settings.json");
         var store = new LauncherSettingsStore(path);
-        Assert.False(await store.LoadPrecompileGraphicsAsync());
+        Assert.True(await store.LoadPrecompileGraphicsAsync()); // on by default since 07/12 (fewer first-use stutters)
         Assert.True(await store.LoadReleaseMenusOnExitAsync()); // on by default since 29/11 (H5-014 option A)
-        await store.SavePrecompileGraphicsAsync(true);
+        await store.SavePrecompileGraphicsAsync(false);
         await store.SaveReleaseMenusOnExitAsync(false);
         await store.SaveInForgeChecksAsync(false); // unrelated saves keep the choices
         var reopened = new LauncherSettingsStore(path);
-        Assert.True(await reopened.LoadPrecompileGraphicsAsync());
+        Assert.False(await reopened.LoadPrecompileGraphicsAsync()); // a choice to turn it off is remembered
         Assert.False(await reopened.LoadReleaseMenusOnExitAsync()); // a choice to turn it off is remembered
     }
 

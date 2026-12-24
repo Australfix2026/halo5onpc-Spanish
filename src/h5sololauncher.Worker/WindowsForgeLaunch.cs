@@ -70,12 +70,13 @@ public sealed class WindowsForgeLaunch : IForgeLaunchPlatform
         }
         finally { Marshal.FinalReleaseComObject(manager); }
         var stable = 0; RunningForge? observed = null;
-        for (var i = 0; i < 60; i++)
+        // Up to 60 s (240 x 250 ms): on slow disks or a first start the Halo app can take well over 15 s to stay open.
+        for (var i = 0; i < 240; i++)
         {
             cancellation.ThrowIfCancellationRequested(); var current = target.Find();
             stable = current is not null && current == observed ? stable + 1 : 0; observed = current;
             if (stable >= 4) break;
-            if (i == 59) throw new CacheException("HALO_START_TIMEOUT", "The Halo app did not stay open during startup. Copy the details so its startup failure can be diagnosed.");
+            if (i == 239) throw new CacheException("HALO_START_TIMEOUT", "The Halo app did not stay open during startup. Copy the details so its startup failure can be diagnosed.");
             Delay(cancellation);
         }
         progress.Report(new("Requesting Forge startup from Halo", 0, 0));

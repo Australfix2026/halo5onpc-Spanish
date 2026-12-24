@@ -97,10 +97,48 @@ int main(){
         p::reset(p::optionTiming|p::optionLearn|p::optionPrecompile);p::device=device.Get();assert(s::load(learned.data(),learned.size(),p::store));
         p::wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);assert(p::wake);
         ComPtr<ID3D12PipelineState> c;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&c)));
-        assert(p::pending.size()==1 && p::reused==0);p::drain();assert(p::pending.empty() && p::precreated==2 && p::precreateFailed==0);
+        // Forge already created psoDesc in this session: the helpers skip it and precreate only the other one.
+        assert(p::pending.size()==1 && p::reused==0);p::drain();assert(p::pending.empty() && p::jobs.empty() && p::precreated==1 && p::skippedCreated==1 && p::precreateFailed==0);
+        p::pending.push_back(0);p::drain();assert(p::precreated==1 && p::skippedCreated==2 && p::inflight.empty()); // queued again: nothing created twice
         ComPtr<ID3D12PipelineState> d;check(p::create(device.Get(),&other,IID_PPV_ARGS(&d)));
         assert(d && p::reused==1 && p::learnedNew==0 && p::store.records.size()==2);
         assert(p::summary().find("reused=1")!=std::string::npos);
+        // Library: Forge's own compile is queued and stored by a helper; a later session loads it by content key.
+        {std::vector<unsigned char> emptyBlob;const char* libState="off";p::library=p::openLibrary(device.Get(),emptyBlob,libState);
+            if(p::library){
+                p::reset(p::optionTiming|p::optionPrecompile);p::device=device.Get();
+                ComPtr<ID3D12PipelineState> e;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&e)));
+                assert(p::toStore.size()==1 && p::libraryServed==0);p::drain();assert(p::toStore.empty() && p::libraryStored==1 && p::libraryDirty==1);
+                p::reset(p::optionTiming|p::optionPrecompile);p::device=device.Get(); // next session, same library
+                ComPtr<ID3D12PipelineState> f;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&f)));
+                assert(f && p::libraryServed==1 && p::toStore.empty());
+                ComPtr<ID3D12PipelineState> g;check(p::create(device.Get(),&other,IID_PPV_ARGS(&g))); // not in the library: compiled and queued
+                assert(g && p::libraryServed==1 && p::toStore.size()==1);
+                assert(p::summary().find("libserved=1 stored=0")!=std::string::npos);
+                p::reset(0);p::library->Release();p::library=nullptr;}}
+        // Warming: session 1 keeps the root signature blob; session 2 recreates it at install and fills the library
+        // before Forge asks, then Forge's own request loads the library copy with its own root signature.
+        {p::rootOriginal=[](ID3D12Device* d,UINT n,const void* b,SIZE_T s,REFIID r,void** o)->HRESULT{return d->CreateRootSignature(n,b,s,r,o);};
+            p::reset(p::optionTiming|p::optionLearn|p::optionPrecompile);p::device=device.Get();
+            ComPtr<ID3D12RootSignature> captured;check(p::createRoot(device.Get(),0,serialized->GetBufferPointer(),serialized->GetBufferSize(),IID_PPV_ARGS(&captured)));
+            assert(p::rootBlobs.size()==1);auto withRoot=psoDesc;withRoot.pRootSignature=captured.Get();
+            ComPtr<ID3D12PipelineState> h;check(p::create(device.Get(),&withRoot,IID_PPV_ARGS(&h)));
+            assert(p::store.records.size()==1 && p::store.roots.size()==1 && p::store.roots.begin()->second.size()==serialized->GetBufferSize());
+            auto saved=s::save(p::store);s::Store again;assert(s::load(saved.data(),saved.size(),again) && again.roots.size()==1 && again.roots.at(0)==p::store.roots.at(0));
+            {s::Store plain;assert(s::add(plain,psoDesc,s::contentKey(psoDesc),0));auto v2=s::save(plain);  // version 1 files (no root section) still load
+                std::vector<unsigned char> v1(v2.begin(),v2.end()-12);uint32_t one=1;memcpy(v1.data()+4,&one,4);auto sum=s::fnv(s::seed,v1.data(),v1.size());
+                v1.insert(v1.end(),reinterpret_cast<unsigned char*>(&sum),reinterpret_cast<unsigned char*>(&sum)+8);s::Store old;assert(s::load(v1.data(),v1.size(),old) && old.records.size()==1 && old.roots.empty());}
+            std::vector<unsigned char> emptyLibrary;const char* warmState="off";p::library=p::openLibrary(device.Get(),emptyLibrary,warmState);
+            if(p::library){
+                p::reset(p::optionTiming|p::optionLearn|p::optionPrecompile);p::device=device.Get();assert(s::load(saved.data(),saved.size(),p::store));
+                p::wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+                {p::Exclusive guard(p::lock);p::queueWarm();}assert(p::warmQueued==1 && p::ownRoots.size()<=1);
+                p::drain();assert(p::jobs.empty() && p::ready.empty());
+                if(!p::ownRoots.empty()){assert(p::warmed==1 && p::libraryStored==1);
+                    ComPtr<ID3D12PipelineState> k;check(p::create(device.Get(),&psoDesc,IID_PPV_ARGS(&k)));
+                    assert(k && p::libraryServed==1 && p::pending.empty() && p::rootObject.at(0)==root.Get());}
+                p::reset(0);p::library->Release();p::library=nullptr;}
+            p::rootOriginal=nullptr;}
         CloseHandle(p::wake);p::wake=nullptr;p::reset(0);
     }
     puts("PASS: GPU deformation output, pipeline timing keys/repeats/dump, pipeline store/precreation/reuse, animated weights, shared pool slices, counter reset/reuse and untouched neighboring bytes.");

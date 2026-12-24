@@ -1,0 +1,32 @@
+name: Tengo una solución o una idea
+description: Propón un arreglo o una mejora para un error que ya conoces.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este reporte es **público**. **No subas** archivos del juego, volcados, cachés, partidas ni enlaces para descargarlos. Si pegas texto del launcher, borra antes tu nombre de usuario de Windows de las rutas (lo que viene después de C:\Users\).
+  - type: input
+    id: error
+    attributes:
+      label: ¿Para qué error es?
+      description: El nombre del problema o el enlace a su reporte, si existe.
+      placeholder: "Por ejemplo: puertas negras en Equipo Azul (#12)"
+    validations:
+      required: true
+  - type: textarea
+    id: explicacion
+    attributes:
+      label: Tu solución o idea
+      description: Explica qué propones y por qué crees que funciona. Si lo probaste, cuenta cómo te fue.
+    validations:
+      required: true
+  - type: upload
+    id: capturas
+    attributes:
+      label: Capturas o video (opcional)
+      description: Arrastra aquí las imágenes o el video, o haz clic para elegirlos. Imágenes de hasta 10 MB y videos de hasta 100 MB. No subas archivos del juego.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm"

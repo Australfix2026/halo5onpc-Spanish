@@ -219,7 +219,18 @@ public sealed class LauncherScreen : INotifyPropertyChanged
         };
         Refresh();
     }
-    public bool KeepRebuildData { get => Cache?.KeepRebuildData ?? true; set { if (Cache is not null) { Cache.KeepRebuildData = value; Refresh(); } } }
+    public bool KeepRebuildData { get => Cache?.KeepRebuildData ?? false; set { if (Cache is not null) { _ = Cache.SetKeepRebuildDataAsync(value); Refresh(); } } }
+    /// <summary>What keeping the rebuild data costs: the measured size in this cache, or the usual size before preparing.</summary>
+    public string KeepHint
+    {
+        get
+        {
+            var bytes = Cache?.RebuildDataBytes ?? 0;
+            if (bytes >= 1_000_000_000L)
+                return UiText.F(KeepRebuildData ? "OptKeepHintHas" : "OptKeepHintFree", (int)Math.Round(bytes / 1_000_000_000.0));
+            return UiText.F("OptKeepHint", RebuildDataGb, PlayableGb);
+        }
+    }
     public bool CanForgetVerifiedFiles => Cache?.CanForgetVerifiedFiles == true;
     public IReadOnlyList<LanguageChoice> UiLanguages => [new(UiText.Spanish, "Español"), new(UiText.English, "English")];
     public LanguageChoice SelectedUiLanguage
@@ -243,9 +254,13 @@ public sealed class LauncherScreen : INotifyPropertyChanged
     public bool WizardBeforePrepare => wizardStep < 4;
     public bool WizardNeedsForge => Main.ForgeStatus is not ForgeCheckStatus.Installed;
     public string DumpState => Main.Campaign.IsChecking ? UiText.T("StatusChecking") : Main.Campaign.IsRecognized ? UiText.T("DumpOk") : Main.Campaign.HasDirectory ? UiText.T("DumpBad") : string.Empty;
-    /// <summary>About 160 GB keeping rebuild data, about 70 GB without (measured on the 25/11/2026 caches).</summary>
-    public int NeededGb => KeepRebuildData ? 160 : 70;
-    public string SpaceText => Cache is { HasDirectory: true } c ? UiText.F("Wiz2Space", NeededGb, (int)(c.FreeBytes / 1_000_000_000)) : string.Empty;
+    // Measured on the es-MX "arreglos" cache, 07/12/2026: game 63.3 GiB (~68 GB) + rebuild data 82.1 GiB (~88 GB).
+    // The rebuild data is written during preparation and only removed after it, so the free space needed to prepare is
+    // the same either way; the option only changes what the cache keeps afterwards.
+    public const int PlayableGb = 68, RebuildDataGb = 88;
+    public int NeededGb => 165;
+    public int FinalGb => KeepRebuildData ? PlayableGb + RebuildDataGb : PlayableGb;
+    public string SpaceText => Cache is { HasDirectory: true } c ? UiText.F("Wiz2Space", NeededGb, (int)(c.FreeBytes / 1_000_000_000), FinalGb) : string.Empty;
     public bool LowSpace => Cache is { HasDirectory: true } c && c.FreeBytes < NeededGb * 1_000_000_000L;
     public IReadOnlyList<LanguageChoice> Voices => (Cache?.Languages ?? []).Select(x => new LanguageChoice(x, UiText.VoiceName(x))).ToArray();
     public LanguageChoice? SelectedVoice

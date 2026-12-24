@@ -1,5 +1,6 @@
 #include "MoviePlayback.h"
 #include "MovieGuards.h"
+#include "MovieStatus.h"
 #include "ContentFiles.h"
 
 namespace h5runtime::movie {
@@ -44,6 +45,32 @@ static HANDLE WINAPI openFile(LPCWSTR name,DWORD access,DWORD share,DWORD dispos
 // Diagnostics: what Forge asked the movie decoder for. Reported in the status message.
 static volatile LONG opens=0;static char lastOpen[400]{};static uint32_t lastFlags=0;static SRWLOCK openLock=SRWLOCK_INIT;
 static void noteOpen(const char* path,uint32_t flags){InterlockedIncrement(&opens);AcquireSRWLockExclusive(&openLock);strncpy_s(lastOpen,path?path:"(null)",_TRUNCATE);lastFlags=flags;ReleaseSRWLockExclusive(&openLock);}
+// H5-028 diagnostics: the Bink sound tracks Forge selects before opening a movie. BinkSetSoundTrack keeps the list
+// for the next BinkOpen, so the latest list is copied when a campaign movie is redirected. The import slot is found
+// by walking Forge's own import table for the decoder's export (no fixed offset); without it the tracks show as unknown.
+using BinkTracks=void(WINAPI*)(uint32_t,uint32_t*);
+inline BinkTracks nativeTracks=nullptr;
+static volatile LONG trackCalls=0;static uint32_t lastTracks[8]{},lastTrackCount=0;static SRWLOCK trackLock=SRWLOCK_INIT;
+static const char* tracksHook="not installed";
+static void copyTracks(uint32_t count,const uint32_t* tracks){__try{for(uint32_t i=0;i<count && i<8;++i)lastTracks[i]=tracks[i];}__except(EXCEPTION_EXECUTE_HANDLER){count=0;}lastTrackCount=count;}
+static void WINAPI setTracks(uint32_t count,uint32_t* tracks){auto incoming=GetLastError();InterlockedIncrement(&trackCalls);AcquireSRWLockExclusive(&trackLock);copyTracks(tracks?count:0,tracks);ReleaseSRWLockExclusive(&trackLock);SetLastError(incoming);nativeTracks(count,tracks);}
+static void noteOpenedTracks(){AcquireSRWLockShared(&trackLock);auto known=trackCalls>0;openedTrackCount=lastTrackCount;memcpy(openedTracks,lastTracks,sizeof(openedTracks));ReleaseSRWLockShared(&trackLock);MemoryBarrier();InterlockedExchange(&openedTracksKnown,known?1:0);}
+// Returns the one import slot of Forge's image that holds target from the named module, or 0 (none, several, or unreadable).
+static uint64_t findImportSlot(uint64_t image,const char* module,void* target){
+    uint64_t found=0;unsigned matches=0;
+    __try{
+        auto dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);if(dos->e_magic!=IMAGE_DOS_SIGNATURE)return 0;
+        auto nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(image+dos->e_lfanew);if(nt->Signature!=IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC)return 0;
+        auto size=nt->OptionalHeader.SizeOfImage;auto& directory=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        if(!directory.VirtualAddress || directory.VirtualAddress>=size || directory.Size>size-directory.VirtualAddress)return 0;
+        for(auto descriptor=reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(image+directory.VirtualAddress);descriptor->Name;++descriptor){
+            if(descriptor->Name>=size || descriptor->FirstThunk>=size || _stricmp(reinterpret_cast<const char*>(image+descriptor->Name),module)!=0)continue;
+            for(auto slot=reinterpret_cast<uint64_t*>(image+descriptor->FirstThunk);*slot && reinterpret_cast<uint64_t>(slot)<image+size;++slot)
+                if(*slot==reinterpret_cast<uint64_t>(target)){found=reinterpret_cast<uint64_t>(slot);++matches;}
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+    return matches==1?found:0;
+}
 static bool endsWith(const char* path,const char* ending){auto a=strlen(path),b=strlen(ending);return a>=b && _stricmp(path+a-b,ending)==0 && (a==b || path[a-b-1]=='\\' || path[a-b-1]=='/');}
 // Forge may name the movie relative to its folder or with a full path. When Forge is installed on another
 // drive, that full path can use the registered C:\Program Files\WindowsApps root while GetModuleFileNameW
@@ -59,7 +86,7 @@ static void* WINAPI open(const char* path,uint32_t flags){noteOpen(path,flags);a
         if(handle){InterlockedIncrement(&redirects);InterlockedIncrement(&endingRedirects);return handle;}SetLastError(incoming);}
     auto handle=nativeOpen(path,flags);auto error=GetLastError();
     if(!handle && index>=0 && !movies[index].credits){auto& movie=movies[index];SetLastError(error);handle=nativeOpen(movie.aliasA,flags);error=GetLastError();
-        if(handle){reset(movie.frames);InterlockedExchange(&currentIndex,index);InterlockedExchange64(reinterpret_cast<volatile LONG64*>(&current),reinterpret_cast<LONG64>(handle));InterlockedIncrement(&redirects);if(index>0)InterlockedIncrement(&endingRedirects);}
+        if(handle){reset(movie.frames);noteOpenedTracks();InterlockedExchange(&currentIndex,index);InterlockedExchange64(reinterpret_cast<volatile LONG64*>(&current),reinterpret_cast<LONG64>(handle));InterlockedIncrement(&redirects);if(index>0)InterlockedIncrement(&endingRedirects);}
         else if(index==0)fail("Forge's movie decoder could not open the verified campaign opening movie.");
         // An ending movie that cannot open leaves Forge's own behaviour (no movie); the status message shows it.
     }
@@ -91,6 +118,11 @@ static void activate(){
     require(nativeOpen && nativeNext && nativeClose && nativeFile && value<void*>(base+0x32856e0)==reinterpret_cast<void*>(nativeOpen) && value<void*>(base+0x3285640)==reinterpret_cast<void*>(nativeNext) && value<void*>(base+0x3285630)==reinterpret_cast<void*>(nativeClose) && value<void*>(bink+0x31068)==reinterpret_cast<void*>(nativeFile),"A movie playback function is already modified or has changed.");
     require(exchange(bink+0x31068,reinterpret_cast<void*>(nativeFile),reinterpret_cast<void*>(openFile)),"Could not prepare Unicode campaign movie access. Restart Forge.");
     require(exchange(base+0x32856e0,reinterpret_cast<void*>(nativeOpen),reinterpret_cast<void*>(open)) && exchange(base+0x3285640,reinterpret_cast<void*>(nativeNext),reinterpret_cast<void*>(next)) && exchange(base+0x3285630,reinterpret_cast<void*>(nativeClose),reinterpret_cast<void*>(close)),"Could not install campaign movie playback. Restart Forge.");
+    // Optional (diagnostics only): record the sound tracks Forge selects. A missing or ambiguous import leaves it out.
+    nativeTracks=reinterpret_cast<BinkTracks>(GetProcAddress(reinterpret_cast<HMODULE>(bink),"BinkSetSoundTrack"));
+    if(!nativeTracks)tracksHook="no export";
+    else if(auto slot=findImportSlot(base,"bink2winrt_x64.uni10.dll",reinterpret_cast<void*>(nativeTracks));!slot)tracksHook="no single import";
+    else tracksHook=exchange(slot,reinterpret_cast<void*>(nativeTracks),reinterpret_cast<void*>(setTracks))?"ok":"exchange failed";
     InterlockedExchange(&phase,2);
     // An ending movie that fails its check is left to Forge (no movie, as before) and counted in the status message.
     for(size_t i=1;i<movies.size();++i){try{checkMovie(movies[i],false);InterlockedExchange(&movies[i].ready,1);}catch(...){InterlockedIncrement(&endingFailures);}}
@@ -113,6 +145,25 @@ static std::vector<Movie> parse(const std::vector<unsigned char>& data){
     }
     require(wire.end(),"The campaign movie configuration has trailing data.");return parsed;
 }
+// H5-028 status, e.g. "audio m0 fix 1 (stereo fold-down applied) reapplied 0; master 2ch mask 0x3 48000Hz;
+// tracks ok 3: 36 37 38 (calls 1); v0 2ch vol 1 ch 1 1 [1 0 0 1]; v1 ...". Volumes and matrices are Bink's before any change,
+// in XAudio2 order (source + 2*output channel).
+static void voiceStatus(char* out,size_t size){
+    auto result=InterlockedCompareExchange(&voiceResult,0,0);auto used=0;auto add=[&](int written){used=written<0?static_cast<int>(size):used+written;}; // -1 = truncated: stop appending
+    add(_snprintf_s(out,size,_TRUNCATE,"audio m%ld fix %ld (%s) reapplied %ld",static_cast<long>(currentIndex),static_cast<long>(result),result?voiceNote:"waiting",static_cast<long>(voiceReapplied)));
+    if(static_cast<size_t>(used)<size)add(_snprintf_s(out+used,size-used,_TRUNCATE,"; tracks %s",tracksHook));
+    if(openedTracksKnown && static_cast<size_t>(used)<size){add(_snprintf_s(out+used,size-used,_TRUNCATE," %u:",openedTrackCount));for(uint32_t i=0;i<openedTrackCount && i<8 && static_cast<size_t>(used)<size;++i)add(_snprintf_s(out+used,size-used,_TRUNCATE," %u",openedTracks[i]));}
+    if(static_cast<size_t>(used)<size)add(_snprintf_s(out+used,size-used,_TRUNCATE," (calls %ld)",static_cast<long>(trackCalls)));
+    if(!result || result==5 || !voices.masterChannels)return;
+    if(static_cast<size_t>(used)<size)add(_snprintf_s(out+used,size-used,_TRUNCATE,"; master %uch mask 0x%x %uHz",voices.masterChannels,voices.channelMask,voices.masterRate));
+    auto outputs=voices.masterChannels<=mix::MaxOutputs?voices.masterChannels:0u;
+    for(unsigned i=0;i<3 && static_cast<size_t>(used)<size;++i){
+        add(_snprintf_s(out+used,size-used,_TRUNCATE,"; v%u %uch vol %.3g ch %.3g %.3g [",i,voices.sourceChannels[i],static_cast<double>(voices.volume[i]),static_cast<double>(voices.channelVolumes[i][0]),static_cast<double>(voices.channelVolumes[i][1])));
+        if(!voices.matrixRead[i]){if(static_cast<size_t>(used)<size)add(_snprintf_s(out+used,size-used,_TRUNCATE,"unread]"));continue;}
+        for(unsigned j=0;j<2*outputs && static_cast<size_t>(used)<size;++j)add(_snprintf_s(out+used,size-used,_TRUNCATE,j?" %.3g":"%.3g",static_cast<double>(voices.matrix[i][j])));
+        if(static_cast<size_t>(used)<size)add(_snprintf_s(out+used,size-used,_TRUNCATE,"]"));
+    }
+}
 static long readyMovies(){long count=0;for(auto& movie:movies)count+=InterlockedCompareExchange(&movie.ready,0,0);return count;}
 static void run(Request& request){require(request.magic==0x55563548 && request.version==1 && request.operation<=1,"The campaign movie request is incompatible.");auto currentBase=identity(request.creation);
     require(strnlen_s(request.sha256,65)==64 && wcsnlen_s(request.configuration,2048)<2048,"The campaign movie configuration path or digest is invalid.");if(creation)require(creation==request.creation && digest==request.sha256,"Another campaign movie cache owns this Forge session.");
@@ -122,7 +173,12 @@ static void run(Request& request){require(request.magic==0x55563548 && request.v
         movies=parse(data);
         creation=request.creation;digest=request.sha256;InterlockedExchange(&phase,1);auto thread=CreateThread(nullptr,0,background,nullptr,0,nullptr);require(thread!=nullptr,"Could not start movie verification.");CloseHandle(thread);
     }
-    request.phase=InterlockedCompareExchange(&phase,0,0);request.redirects=redirects;request.viewport=viewport;request.clock=clockResult;if(request.phase==2){AcquireSRWLockShared(&openLock);_snprintf_s(request.message,_TRUNCATE,"movie opens %ld; last %s; flags 0x%08x; movies %zu (ready %ld, failed %ld); ending redirects %ld",static_cast<long>(opens),opens?lastOpen:"(none)",lastFlags,movies.size(),readyMovies(),static_cast<long>(endingFailures),static_cast<long>(endingRedirects));ReleaseSRWLockShared(&openLock);}if(request.phase==3){request.status=ERROR_INVALID_STATE;AcquireSRWLockShared(&failureLock);strncpy_s(request.message,failure,_TRUNCATE);ReleaseSRWLockShared(&failureLock);}
+    request.phase=InterlockedCompareExchange(&phase,0,0);request.redirects=redirects;request.viewport=viewport;request.clock=clockResult;if(request.phase==2){
+        // The voice diagnosis (H5-028) goes last and is kept whole; the requested path is shortened to its tail to make room.
+        char audio[360]{};voiceStatus(audio,sizeof(audio));AcquireSRWLockShared(&openLock);const char* path=opens?lastOpen:"(none)";
+        const size_t room=sizeof(request.message)-1-strlen(audio)-2-140;auto length=strlen(path);if(length>room)path+=length-room;
+        _snprintf_s(request.message,_TRUNCATE,"movie opens %ld; last %s; flags 0x%08x; movies %zu (ready %ld, failed %ld); ending redirects %ld; %s",static_cast<long>(opens),path,lastFlags,movies.size(),readyMovies(),static_cast<long>(endingFailures),static_cast<long>(endingRedirects),audio);ReleaseSRWLockShared(&openLock);}if(request.phase==3){request.status=ERROR_INVALID_STATE;char audio[360]{};voiceStatus(audio,sizeof(audio));
+        AcquireSRWLockShared(&failureLock);status::failure(request.message,sizeof(request.message),failure,clockResult,viewport,audio);ReleaseSRWLockShared(&failureLock);}
 }
 }
 extern "C" __declspec(dllexport) DWORD WINAPI H5Movie(h5runtime::movie::Request* request){using namespace h5runtime::movie;if(!request)return ERROR_INVALID_PARAMETER;AcquireSRWLockExclusive(&operationLock);request->status=0;request->message[0]=0;

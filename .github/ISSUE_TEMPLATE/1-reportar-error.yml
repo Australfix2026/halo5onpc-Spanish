@@ -1,0 +1,89 @@
+name: Reportar un error
+description: Cuéntanos algo que falla en el launcher o en la campaña. No hace falta saber usar GitHub.
+title: "[Error] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. Este reporte es **público**: cualquiera puede leerlo.
+
+        **No subas** archivos del juego, volcados, cachés, partidas ni enlaces para descargarlos. Los reportes que los traigan se borran.
+
+        Antes de reportar, revisa los [problemas conocidos](https://github.com/Australfix2026/halo5onpc-Spanish#reportar-errores): puertas negras en Equipo Azul, zonas y rocas negras, manchas en Meridian, Forge que a veces se cierra en plena partida y el cierre de Forge al salir de una misión ya están anotados.
+  - type: textarea
+    id: que-paso
+    attributes:
+      label: ¿Qué pasó?
+      description: Cuéntalo en pocas líneas. Por ejemplo, "Forge se cerró al terminar la cinemática" o "la puerta se ve negra".
+    validations:
+      required: true
+  - type: input
+    id: donde
+    attributes:
+      label: ¿Dónde pasó?
+      description: La misión (nombre o número) o la pantalla del launcher.
+      placeholder: "Por ejemplo: misión 2, Equipo Azul, al abrir la primera puerta"
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Versión del launcher
+      description: Aparece en la ventana del launcher, junto a "Versión".
+      options:
+        - 0.15.0-es.1
+        - 0.14.0-es.1
+        - Otra
+    validations:
+      required: true
+  - type: upload
+    id: capturas
+    attributes:
+      label: Capturas o video (opcional)
+      description: Arrastra aquí las imágenes o el video, o haz clic para elegirlos. Imágenes de hasta 10 MB y videos de hasta 100 MB. No subas archivos del juego.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm"
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para repetirlo (opcional)
+      description: Si sabes cómo hacer que vuelva a pasar, escribe los pasos.
+      placeholder: |
+        1. Pulsé Jugar
+        2. Elegí la misión...
+        3. ...
+    validations:
+      required: false
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo de problema (opcional)
+      options:
+        - Se cierra o se cuelga
+        - Gráfico (negro, manchas, texturas)
+        - Audio
+        - No abre o Jugar da error
+        - Rendimiento (tirones, lentitud)
+        - Otro
+    validations:
+      required: false
+  - type: input
+    id: pc
+    attributes:
+      label: Tu PC (opcional)
+      description: Tarjeta de video, memoria RAM y si la caché está en un SSD o en un disco duro.
+      placeholder: "Por ejemplo: RTX 3060, 16 GB, caché en SSD"
+    validations:
+      required: false
+  - type: textarea
+    id: detalles
+    attributes:
+      label: Copiar detalles (opcional)
+      description: |
+        En el launcher, pulsa "Copiar detalles" y pega aquí el texto.
+        **Antes de enviarlo, borra tu nombre de usuario de Windows** de las rutas (lo que viene después de C:\Users\), porque el reporte es público.
+      render: text
+    validations:
+      required: false

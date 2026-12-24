@@ -6,15 +6,23 @@
 >
 > **Sobre el permiso y la licencia:** esta versión se basa en el trabajo de Daniel McCluskey ([repositorio original](https://github.com/danielmccluskey/halo5onpc)), y todo el crédito del launcher original es suyo. El repositorio original no declara ninguna licencia, y esta versión se publica sin su permiso explícito. Si Daniel McCluskey lo solicita, este repositorio se retirará.
 
+<p align="center">
+  <a href="https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose"><img src=".github/imagenes/boton-reportar-error.svg" alt="Reportar un error" width="300" height="56"></a>
+  &nbsp;
+  <a href="https://github.com/Australfix2026/halo5onpc-Spanish/releases"><img src=".github/imagenes/boton-descargar.svg" alt="Descargar el launcher" width="300" height="56"></a>
+</p>
+
+<p align="center"><strong>¿Encontraste un error? <a href="https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose">Sube una captura y cuéntanos qué pasó</a>.</strong></p>
+
 ## English summary
 
 Unofficial modified version of [Halo5OnPC by Daniel McCluskey](https://github.com/danielmccluskey/halo5onpc),
-based on upstream commit `957da43` (launcher 0.12.0). Current version 0.14.0-es.1. It adds Spanish (Mexico) voice support, the Guardians ending movies and several
+based on upstream commit `957da43` (launcher 0.12.0). Current version 0.15.0-es.1. It adds Spanish (Mexico) voice support, the Guardians ending movies, the opening movie's voices mixed to stereo and several
 stability and speed fixes (helper path length 0x800700CE, Forge installed on another drive, difficulty-change
 crash, faster Play with an already verified cache, optional in-Forge monitoring, menu start order).
 No game files, caches, dumps or binaries are included; you need your own extracted
 Halo 5: Guardians 1.1.31695.21 files.
-Please report problems with this version here, not in the upstream repository.
+Please report problems with this version here, not in the upstream repository. Bug reports (with screenshots): https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose
 
 ## Qué es
 
@@ -136,9 +144,25 @@ runtime de .NET que están a su lado.
   Administrador de tareas, finalízalo. No juegues en un Forge que quedó abierto tras un arranque fallido.
 - **Forge se queda en el inicio de sesión al preparar.** Completa el inicio de sesión de Xbox en Forge, ciérralo y
   vuelve a pulsar **Preparar y jugar**: continúa donde quedó.
-- **No uses "Volver al último punto de control".** No funciona (también falla en el original).
+- **"Volver al último punto de control"** funcionó en la prueba del 06/12/2026 con 0.14.0-es.1. Si te falla, repórtalo (ver [Reportar errores](#reportar-errores)).
 - **Otros errores:** pulsa **Copy details** en el launcher y abre un issue en **este** repositorio, no en el
   original.
+
+## Reportar errores
+
+Si encuentras un error, repórtalo aquí: **https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose**. Elige «Reportar un error» (o «Tengo una solución o una idea»), cuenta qué pasó y dónde, y arrastra tus capturas o un video corto. No hace falta saber usar GitHub, pero sí tener una cuenta gratuita.
+
+- Los reportes son **públicos**. No subas archivos del juego, volcados, cachés, partidas ni enlaces para descargarlos.
+- «Copiar detalles» del launcher incluye rutas como `C:\Users\<tu usuario>\...`. Antes de pegarlo, borra tu nombre de usuario.
+
+Ya conocidos (no hace falta reportarlos de nuevo, pero sí sirven capturas nuevas o pasos para repetirlos):
+
+- Forge puede cerrarse en plena partida (visto 2 veces el 07/12/2026, poco después de una cinemática; causa sin confirmar).
+- Si Jugar da error, cierra Forge antes de reintentar: ese Forge queda con la campaña a medias.
+- Puertas negras en Equipo Azul.
+- Zonas y rocas negras (por ejemplo en Génesis y Guardianes).
+- Manchas tipo vitrificado en suelos y paredes de Meridian.
+- Al salir de una misión, el launcher cierra Forge y pide pulsar Jugar.
 
 ## Idiomas de voz
 
@@ -151,6 +175,15 @@ Si el primer idioma de Windows no coincide con el de la caché, el launcher info
 ## Cambios respecto al original
 
 Referencias H5-0xx: registro de errores interno del proyecto.
+
+**Novedades de la versión 0.15.0-es.1** (no hace falta preparar una caché nueva)
+- **Mensajes claros cuando no se abre la campaña (H5-027):** inicio de sesión de Xbox pendiente, app Halo que no abrió Forge, antivirus, Forge abierto dos veces o a medias, ruta demasiado larga o caché cambiada. Los demás errores muestran «Código: X».
+- **Voces de la cinemática de apertura (H5-028):** el canal central (voces) iba solo al parlante izquierdo; con salida estéreo ahora va a los dos.
+- **Audio de Windows a 44,1 kHz:** el reloj de audio de la apertura también se alinea con esa salida.
+- **La vigilancia de Forge sigue aunque falle el ayudante del video.**
+- **Precompilar gráficos** (activado por defecto en instalaciones nuevas): hilos de baja prioridad crean por adelantado lo aprendido, y una biblioteca en la carpeta de datos de Forge guarda los gráficos ya compilados para la sesión siguiente.
+- **«Guardar datos para preparar más rápido» desactivado por defecto** en instalaciones nuevas (unos 88 GB menos por caché). Opciones muestra cuánto ocupan.
+- **Launcher más liviano:** solo trae las traducciones de WPF/.NET en español e inglés.
 
 **Novedades de la versión 0.13.0-es.1**
 - **Launcher nuevo, en español y más simple:** una sola ventana con la caché, las voces, el último respaldo y un botón Jugar con pasos claros. Opciones agrupadas por secciones, asistente para preparar una caché nueva y avisos de error en frases simples (el código técnico queda en "Copiar detalles"). También está en inglés.
@@ -218,10 +251,10 @@ cmake -S src/h5sololauncher.ForgeReader -B artifacts/forge-reader-build -A x64
 cmake --build artifacts/forge-reader-build --config Release
 ctest --test-dir artifacts/forge-reader-build -C Release --output-on-failure
 dotnet test h5sololauncher.slnx -c Release
-dotnet publish src/h5sololauncher -c Release -r win-x64 --self-contained true -o artifacts/h5sololauncher-0.13.0
+dotnet publish src/h5sololauncher -c Release -r win-x64 --self-contained true -o artifacts/h5sololauncher-0.15.0
 ```
 
-El launcher queda en `artifacts/h5sololauncher-0.13.0`. Copia esa carpeta completa.
+El launcher queda en `artifacts/h5sololauncher-0.15.0`. Copia esa carpeta completa.
 
 ## Licencia
 

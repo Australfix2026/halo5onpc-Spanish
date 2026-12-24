@@ -8,7 +8,9 @@ internal static class CampaignWatch
     internal static readonly TimeSpan StatusInterval=TimeSpan.FromMinutes(5);
     /// <summary>H5-014 option B (repair the campaign menu in the same Forge after a mission). Off: option A closes Forge.</summary>
     internal const bool RepairMenuAfterMission=false;
-    internal static string Check(CampaignPlayRequest request,PreparedCampaign ready,CancellationToken cancellation)
+    /// <param name="movieFailures">Monitoring only (H5-028): a failed movie helper is logged once and does not end the check.
+    /// Without it (Play on an already running Forge) a movie failure still fails the check, as before.</param>
+    internal static string Check(CampaignPlayRequest request,PreparedCampaign ready,CancellationToken cancellation,MovieFailureWatch? movieFailures=null)
     {
         var input=request.Locations;
         string Config(string category,string id)=>PreparedCampaignStore.ConfigPath(input.CacheRoot,category,id);
@@ -16,12 +18,13 @@ internal static class CampaignWatch
         var renderer=CampaignRendererRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var deformation=CampaignDeformationRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var ui=CampaignUiRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("ui-residency",ready.UiConfigId),ready.UiConfigId,false,cancellation);
-        var movie=CampaignMovieRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("movie-config",ready.MovieConfigId),ready.MovieConfigId,false,cancellation);
+        CampaignMovieStatus ReadMovie()=>CampaignMovieRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("movie-config",ready.MovieConfigId),ready.MovieConfigId,false,cancellation);
+        var movie=movieFailures is null?ReadMovie():movieFailures.Read(ReadMovie);
         var completion=CampaignCompletionRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("completion-config",ready.CompletionConfigId),ready.CompletionConfigId,0,cancellation);
         var audio=CampaignAudioRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var controls=CampaignControlsRuntime.Run(input.ForgeRoot,input.PackageFullName,false,cancellation);
         var display=CampaignDisplayRuntime.Run(input.ForgeRoot,input.PackageFullName,Config("display-config",ready.DisplayConfigId),ready.DisplayConfigId,false,cancellation);
-        if(content!=4 || renderer.Phase!=1 || deformation.Phase!=1 || deformation.Errors!=0 || !CampaignUiRuntime.Healthy(ui) || movie.Phase!=2 || completion.Phase==0 || audio.Phase!=2 || audio.Result!=1 || controls.Phase!=1 || display.Phase!=2)
+        if(content!=4 || renderer.Phase!=1 || deformation.Phase!=1 || deformation.Errors!=0 || !CampaignUiRuntime.Healthy(ui) || !MovieFailureWatch.Healthy(movie,movieFailures is not null) || completion.Phase==0 || audio.Phase!=2 || audio.Result!=1 || controls.Phase!=1 || display.Phase!=2)
             throw new CacheException("CAMPAIGN_SESSION_INCOMPLETE","This Forge session has incomplete campaign support. Close Forge and use Play again.");
         return JsonSerializer.Serialize(new{content,renderer,deformation,ui,movie,completion,audio,controls,display});
     }
@@ -130,6 +133,8 @@ internal static class CampaignWatch
             // every 5 s). That menu no longer works, so Forge is closed on purpose and the player uses Play again.
             using var probe=request.Campaign.Options?.ReleaseMenusOnExit==true?ForgeMenuProbe.Open(process):null;
             var menuReturn=new FrontEndReturn();
+            // H5-028: a failed movie helper is written to play.log once and monitoring goes on.
+            var movieFailures=new MovieFailureWatch(entry=>PlayLog.Write(entry));
             while(!process.HasExited){
                 cancellation.ThrowIfCancellationRequested();if(target.Find()!=expected)break;
                 if(probe is not null){var (mode,status)=probe.Read();
@@ -149,7 +154,7 @@ internal static class CampaignWatch
                 if(request.InForgeChecks && DateTime.UtcNow>=nextCheck)
                 {
                     string observed;
-                    try{observed=Check(request.Campaign,ready,cancellation);}
+                    try{observed=Check(request.Campaign,ready,cancellation,movieFailures);}
                     catch(Exception error) when(error is not OperationCanceledException && process.HasExited){break;}
                     if(last!=observed){last=observed;PlayLog.Write(new{eventName="Runtime",request.ProcessId,status=observed});}
                     nextCheck=DateTime.UtcNow+StatusInterval;

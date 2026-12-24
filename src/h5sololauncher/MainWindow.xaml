@@ -140,7 +140,8 @@
                         <Border Style="{StaticResource SectionPanel}" Margin="0">
                             <StackPanel>
                                 <TextBlock Text="{Binding Text[SecCache], Converter={StaticResource Upper}}" Style="{StaticResource Section}" />
-                                <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,0,0,10" />
+                                <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,0,0,2" />
+                                <TextBlock Text="{Binding KeepHint}" Style="{StaticResource Hint}" Margin="28,0,0,10" />
                                 <Button Content="{Binding Text[OptFullCheck]}" Click="FullCheck_Click" IsEnabled="{Binding CanForgetVerifiedFiles}" HorizontalAlignment="Left" Padding="10,4" Margin="0,0,0,10" />
                                 <Border Style="{StaticResource Divider}" Margin="0,0,0,10" />
                                 <DockPanel>
@@ -211,6 +212,7 @@
                             <TextBlock Text="{Binding SpaceText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding Text[Wiz2Low]}" Style="{StaticResource Danger}" Margin="0,4,0,0" Visibility="{Binding LowSpace, Converter={StaticResource Visible}}" />
                             <CheckBox Content="{Binding Text[OptKeep]}" IsChecked="{Binding KeepRebuildData}" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding KeepHint}" Style="{StaticResource Hint}" Margin="28,2,0,0" />
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding WizardOnVoices, Converter={StaticResource Visible}}">

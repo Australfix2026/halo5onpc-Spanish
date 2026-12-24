@@ -44,13 +44,13 @@ public sealed class LauncherSettingsStoreTests
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path));
         Assert.Equal(11, json.RootElement.EnumerateObject().Count()); // + InForgeChecks, + BackupSaves, + UiLanguage, + RecentCaches, + PrecompileGraphics, + ReleaseMenusOnExit, + KeyFix
         Assert.True(json.RootElement.GetProperty("KeyFix").GetBoolean()); // on by default since 26/11
-        Assert.False(json.RootElement.GetProperty("PrecompileGraphics").GetBoolean());
+        Assert.True(json.RootElement.GetProperty("PrecompileGraphics").GetBoolean()); // on by default since 07/12 (fewer first-use stutters)
         Assert.True(json.RootElement.GetProperty("ReleaseMenusOnExit").GetBoolean()); // on by default since 29/11
         Assert.True(json.RootElement.GetProperty("BackupSaves").GetBoolean());
         Assert.Equal("es", json.RootElement.GetProperty("UiLanguage").GetString());
         Assert.Equal(JsonValueKind.Array, json.RootElement.GetProperty("RecentCaches").ValueKind);
         Assert.Equal(2, json.RootElement.GetProperty("SchemaVersion").GetInt32());
-        Assert.True(json.RootElement.GetProperty("KeepRebuildData").GetBoolean());
+        Assert.False(json.RootElement.GetProperty("KeepRebuildData").GetBoolean()); // off by default since 07/12: saves ~82 GB
     }
 
     [Fact]

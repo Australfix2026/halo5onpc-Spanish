@@ -7,13 +7,13 @@ public interface ILauncherSettingsStore
 {
     Task<string?> LoadCampaignDirectoryAsync();
     Task SaveCampaignDirectoryAsync(string directory);
-    Task<bool> LoadKeepRebuildDataAsync() => Task.FromResult(true);
+    Task<bool> LoadKeepRebuildDataAsync() => Task.FromResult(false);
     Task SaveKeepRebuildDataAsync(bool value) => Task.CompletedTask;
     Task<bool> LoadInForgeChecksAsync() => Task.FromResult(true);
     Task SaveInForgeChecksAsync(bool value) => Task.CompletedTask;
     Task<bool> LoadBackupSavesAsync() => Task.FromResult(true);
     Task SaveBackupSavesAsync(bool value) => Task.CompletedTask;
-    Task<bool> LoadPrecompileGraphicsAsync() => Task.FromResult(false);
+    Task<bool> LoadPrecompileGraphicsAsync() => Task.FromResult(true);
     Task SavePrecompileGraphicsAsync(bool value) => Task.CompletedTask;
     Task<bool> LoadReleaseMenusOnExitAsync() => Task.FromResult(true);
     Task SaveReleaseMenusOnExitAsync(bool value) => Task.CompletedTask;
@@ -106,6 +106,6 @@ public sealed class LauncherSettingsStore(string settingsPath) : ILauncherSettin
         }
     }
 
-    private sealed record Settings(int SchemaVersion, string? CampaignDirectory, string? CacheDirectory = null, bool KeepRebuildData = true, bool InForgeChecks = true, bool BackupSaves = true,
-        string? UiLanguage = UiText.Spanish, string[]? RecentCaches = null, bool PrecompileGraphics = false, bool ReleaseMenusOnExit = true, bool KeyFix = true);
+    private sealed record Settings(int SchemaVersion, string? CampaignDirectory, string? CacheDirectory = null, bool KeepRebuildData = false, bool InForgeChecks = true, bool BackupSaves = true,
+        string? UiLanguage = UiText.Spanish, string[]? RecentCaches = null, bool PrecompileGraphics = true, bool ReleaseMenusOnExit = true, bool KeyFix = true);
 }

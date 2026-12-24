@@ -50,7 +50,8 @@ constexpr size_t maxRecords=50000,maxShaders=65536,maxShaderSize=16u<<20;
 struct Store{
     std::unordered_map<uint64_t,std::vector<unsigned char>> shaders;
     std::vector<Record> records;std::unordered_map<uint64_t,size_t> byKey;uint32_t nextRoot=0;
-    void clear(){shaders.clear();records.clear();byKey.clear();nextRoot=0;}
+    std::unordered_map<uint32_t,std::vector<unsigned char>> roots; // ordinal -> serialized root signature (version 2)
+    void clear(){shaders.clear();records.clear();byKey.clear();roots.clear();nextRoot=0;}
 };
 // Copies a descriptor. False when already known or full.
 inline bool add(Store& s,const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d,uint64_t key,uint32_t root){
@@ -88,7 +89,8 @@ struct Writer{std::vector<unsigned char> b;
 struct Reader{const unsigned char* p;size_t n,at=0;bool ok=true;
     template<class T>T get(){T v{};if(!ok || n-at<sizeof(T)){ok=false;return v;}memcpy(&v,p+at,sizeof(T));at+=sizeof(T);return v;}
     std::string text(){auto k=get<uint16_t>();if(!ok || n-at<k){ok=false;return {};}std::string s(reinterpret_cast<const char*>(p+at),k);at+=k;return s;}};
-constexpr uint32_t magic=0x4C503548,version=1; // "H5PL"
+constexpr uint32_t magic=0x4C503548,version=2; // "H5PL"; version 1 files (no root signatures) still load
+constexpr size_t maxRoots=4096,maxRootSize=64u<<10;
 inline std::vector<unsigned char> save(const Store& s){
     Writer w;w.put(magic);w.put(version);w.put(s.nextRoot);
     w.put(static_cast<uint32_t>(s.shaders.size()));for(const auto& [hash,code]:s.shaders){w.put(hash);w.put(static_cast<uint32_t>(code.size()));w.bytes(code.data(),code.size());}
@@ -98,13 +100,14 @@ inline std::vector<unsigned char> save(const Store& s){
         w.put(static_cast<uint32_t>(r.outputs.size()));for(const auto& e:r.outputs){w.text(e.name);w.put(e.stream);w.put(e.index);w.put(e.start);w.put(e.count);w.put(e.slot);}
         w.put(static_cast<uint32_t>(r.strides.size()));for(auto x:r.strides)w.put(x);
         w.put(r.rasterized);w.put(r.blend);w.put(r.sampleMask);w.put(r.rasterizer);w.put(r.depth);w.put(r.cut);w.put(r.topology);w.put(r.targets);w.put(r.formats);w.put(r.dsv);w.put(r.samples);w.put(r.node);w.put(r.flags);}
+    w.put(static_cast<uint32_t>(s.roots.size()));for(const auto& [ordinal,blob]:s.roots){w.put(ordinal);w.put(static_cast<uint32_t>(blob.size()));w.bytes(blob.data(),blob.size());}
     w.put(fnv(seed,w.b.data(),w.b.size()));return w.b;
 }
 // Rejects anything damaged, truncated, padded or inconsistent: checksum, limits, every shader against its hash and every
 // record against its key. On false the output is untouched.
 inline bool load(const unsigned char* data,size_t size,Store& out){
     if(!data || size<20)return false;uint64_t sum;memcpy(&sum,data+size-8,8);if(fnv(seed,data,size-8)!=sum)return false;
-    Reader r{data,size-8};Store s;if(r.get<uint32_t>()!=magic || r.get<uint32_t>()!=version)return false;s.nextRoot=r.get<uint32_t>();
+    Reader r{data,size-8};Store s;if(r.get<uint32_t>()!=magic)return false;auto fileVersion=r.get<uint32_t>();if(fileVersion!=1 && fileVersion!=version)return false;s.nextRoot=r.get<uint32_t>();
     auto shaders=r.get<uint32_t>();if(!r.ok || shaders>maxShaders)return false;
     for(uint32_t i=0;i<shaders;i++){auto hash=r.get<uint64_t>();auto length=r.get<uint32_t>();if(!r.ok || length==0 || length>maxShaderSize || r.n-r.at<length)return false;
         std::vector<unsigned char> code(r.p+r.at,r.p+r.at+length);r.at+=length;if(fnv(seed,code.data(),code.size())!=hash || !s.shaders.emplace(hash,std::move(code)).second)return false;}
@@ -121,6 +124,10 @@ inline bool load(const unsigned char* data,size_t size,Store& out){
         if(!r.ok || x.root>=s.nextRoot || x.targets>8 || s.byKey.count(x.key))return false;
         Built b;if(!build(s,x,nullptr,b) || contentKey(b.desc)!=x.key)return false;
         s.byKey[x.key]=s.records.size();s.records.push_back(std::move(x));}
+    if(fileVersion>=2){auto roots=r.get<uint32_t>();if(!r.ok || roots>maxRoots)return false;
+        for(uint32_t i=0;i<roots;i++){auto ordinal=r.get<uint32_t>();auto length=r.get<uint32_t>();
+            if(!r.ok || ordinal>=s.nextRoot || length==0 || length>maxRootSize || r.n-r.at<length)return false;
+            if(!s.roots.emplace(ordinal,std::vector<unsigned char>(r.p+r.at,r.p+r.at+length)).second)return false;r.at+=length;}}
     if(!r.ok || r.at!=r.n)return false;out=std::move(s);return true;
 }
 }

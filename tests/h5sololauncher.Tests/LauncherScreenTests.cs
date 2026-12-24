@@ -41,13 +41,80 @@ public sealed class LauncherScreenTests : IDisposable
     [InlineData("CAMPAIGN_SESSION_INCOMPLETE", "Forge quedó a medias.")]
     [InlineData("CACHE_NEEDS_SPACE", "No hay espacio suficiente en el disco de la caché.")]
     [InlineData("CACHE_DAMAGED", "La caché está incompleta o cambió.")]
-    [InlineData("SOMETHING_ELSE", "No se pudo abrir la campaña.")]
-    public void ErrorCodesBecomePlainSentencesWithoutTheCode(string code, string message)
+    // YouTube report 04/12: these all ended in the generic "No se pudo abrir la campaña".
+    [InlineData("FORGE_SIGN_IN_REQUIRED", "Forge no pasó de la pantalla de inicio.")]
+    [InlineData("FORGE_TITLE_WAIT", "Forge no pasó de la pantalla de inicio.")]
+    [InlineData("FORGE_TITLE_ENTRY", "Forge no pasó de la pantalla de inicio.")]
+    [InlineData("FORGE_TITLE_ENTRY_FAILED", "Forge no pasó de la pantalla de inicio.")]
+    [InlineData("FORGE_LOCAL_STATE_MISSING", "Forge no pasó de la pantalla de inicio.")]
+    [InlineData("HALO_START_TIMEOUT", "La app Halo no abrió Forge.")]
+    [InlineData("HALO_ACTIVATION_FAILED", "La app Halo no abrió Forge.")]
+    [InlineData("HALO_LAUNCH_REQUEST_FAILED", "La app Halo no abrió Forge.")]
+    [InlineData("HALO_DISCOVERY_FAILED", "La app Halo no abrió Forge.")]
+    [InlineData("HALO_BRIDGE_FAILED", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("HALO_BRIDGE_MISSING", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("FORGE_ATTACH_DENIED", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("FORGE_READER_LOAD_FAILED", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("FORGE_READER_TIMEOUT", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("FORGE_READER_CRASHED", "Algo bloqueó al launcher dentro de Forge.")]
+    [InlineData("FORGE_MULTIPLE_PROCESSES", "Forge quedó a medias.")]
+    [InlineData("FORGE_LAUNCH_BUSY", "Forge quedó a medias.")]
+    [InlineData("FORGE_SESSION_PENDING", "Forge quedó a medias.")]
+    [InlineData("FORGE_PROCESS_CHANGED", "Forge quedó a medias.")]
+    [InlineData("FORGE_EXITED_DURING_STARTUP", "Forge quedó a medias.")]
+    [InlineData("FORGE_EXITED_UNEXPECTEDLY", "Forge quedó a medias.")]
+    [InlineData("CAMPAIGN_MENU_TIMEOUT", "Forge quedó a medias.")]
+    [InlineData("CAMPAIGN_MENU_FAILED", "Forge quedó a medias.")]
+    [InlineData("CAMPAIGN_REGISTRY_TIMEOUT", "Forge quedó a medias.")]
+    [InlineData("CAMPAIGN_REGISTRY_FAILED", "Forge quedó a medias.")]
+    [InlineData("FORGE_HELPER_PATH_TOO_LONG", "La carpeta de datos de Forge tiene una ruta demasiado larga.")]
+    [InlineData("PREPARED_CACHE_CHANGED", "La caché está incompleta o cambió.")]
+    [InlineData("PREPARED_CONFIG_DAMAGED", "La caché está incompleta o cambió.")]
+    [InlineData("FORGE_EXITED", "Forge se cerró mientras se preparaba la campaña.")]
+    public void KnownErrorCodesBecomePlainSentencesWithoutTheCode(string code, string message)
     {
         var (text, hint) = UiText.Problem(code);
         Assert.Equal(message, text);
         Assert.DoesNotContain(code, text + hint);
         Assert.DoesNotContain("_", text + hint);
+        Assert.DoesNotContain("Código", hint);
+    }
+
+    [Theory]
+    [InlineData("SOMETHING_ELSE")]
+    [InlineData("CAMPAIGN_PLAY_FAILED")]
+    [InlineData("FORGE_TITLE_SOURCE")]
+    [InlineData("FORGE_READER_ARCHITECTURE")]
+    public void UnknownErrorCodesKeepTheGenericMessageAndShowTheCode(string code)
+    {
+        var (text, hint) = UiText.Problem(code);
+        Assert.Equal("No se pudo abrir la campaña.", text);
+        Assert.StartsWith("Cierra Forge y la app Halo y vuelve a intentarlo.", hint);
+        Assert.EndsWith("Código: " + code, hint);
+        UiText.Language = UiText.English;
+        Assert.EndsWith("Code: " + code, UiText.Problem(code).Hint);
+    }
+
+    [Fact]
+    public void WithoutACodeTheGenericHintHasNoCodeLine()
+    {
+        Assert.Equal(("No se pudo abrir la campaña.", "Cierra Forge y la app Halo y vuelve a intentarlo. Si se repite, usa Copiar detalles."), UiText.Problem(null));
+        Assert.DoesNotContain("Código", UiText.Problem("").Hint);
+    }
+
+    [Fact]
+    public void SignInPromptAtTitleScreenHasItsOwnCodeAndMessage()
+    {
+        var waiting = H5SoloLauncher.Worker.TitleAutomation.AfterContinue(4)!;
+        Assert.Equal("SignInRequired", waiting.State);
+        Assert.Equal("FORGE_SIGN_IN_REQUIRED", waiting.Code);
+        Assert.Equal("Forge no pasó de la pantalla de inicio.", UiText.Problem(waiting.Code).Message);
+        Assert.Contains("Xbox Identity Provider", UiText.Problem(waiting.Code).Hint);
+
+        var menu = H5SoloLauncher.Worker.TitleAutomation.AfterContinue(3)!;
+        Assert.Equal("MainMenu", menu.State);
+        Assert.Null(menu.Code);
+        Assert.Null(H5SoloLauncher.Worker.TitleAutomation.AfterContinue(2)); // still signing in: keep waiting
     }
 
     [Fact]
@@ -89,7 +156,7 @@ public sealed class LauncherScreenTests : IDisposable
         Assert.Equal("No se encontró Halo 5: Forge.", screen.Status);
         Assert.False(screen.CanPlay);
         Assert.Equal("Halo 5: Guardians · Campaña", screen.Title);
-        Assert.StartsWith("Versión 0.14.0-es.1", screen.VersionText);
+        Assert.StartsWith("Versión 0.15.0-es.1", screen.VersionText);
     }
 
     [Fact]

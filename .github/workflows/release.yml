@@ -89,6 +89,9 @@ jobs:
           RELEASE_ZIP: ${{ steps.package.outputs.zip }}
         run: |
           $notes = @"
+          ¿Encontraste un error? Repórtalo con capturas aquí: https://github.com/Australfix2026/halo5onpc-Spanish/issues/new/choose
+          Notas de la versión y problemas conocidos (en español): https://github.com/Australfix2026/halo5onpc-Spanish/blob/main/RELEASE_NOTES.md
+
           Automated Windows x64 preview from commit $env:GITHUB_SHA.
 
           Download the ZIP, extract the whole folder and run h5sololauncher.exe.
